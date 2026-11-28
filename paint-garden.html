@@ -330,12 +330,12 @@
           <h3 id="help-title">How a match works</h3>
           <ul>
             <li>Host opens <strong>Start Match</strong> on the laptop and shares the 4-letter code.</li>
-            <li>Up to 10 players open <strong>Join Match</strong> on their phones, enter a name, and pick a color on the wheel. Colors are unique — no duplicates.</li>
+            <li>Up to 10 players open <strong>Join Match</strong> on their phones, enter the code, then claim a name and pick a color on the wheel. Colors are unique — no duplicates — and colors already claimed are crossed out on the wheel.</li>
             <li><strong>Hold</strong> the paint button to spray a liquid stream that arcs where you're moving; a quick <strong>tap</strong> lobs a single paint ball worth 3 units. Your paint supply holds <strong>100 units</strong>: the stream drains 3 per second, a ball costs 3, and the supply refills at 1 per second. Empty means no spraying until it refills.</li>
             <li>Spray paint into the flower pots to grow plants. A full flower (30 units) pays <strong>20 points</strong> to its biggest contributor. A pot nobody has started fades away after <strong>15 seconds</strong> — once any paint lands in it, it stays.</li>
             <li>Finished flowers melt into the <strong>paint pool</strong> along the bottom. The pool starts white and takes on a little of each melted flower's color, with a splash where the paint lands. Wade into the pool and your paint supply refills at <strong>5 per second</strong> instead of 1.</li>
             <li>One spawn in ten is a <strong>bomb</strong> instead of a flower. Everyone sprays it together — any color counts — to fill it before its <strong>45-second fuse</strong> runs out; the target is <strong>100 × (players + 0.3)</strong>, set when the bomb appears. Defuse it and every helper earns <strong>+20</strong>, with the biggest filler named top defuser. If it blows, every unfinished plant is destroyed and jellyfish in the blast are splashed with <strong>black paint</strong> — the closer you are, the blacker you get, and touching it means fully black. Black jellyfish spray black: it turns other players like any color, but black paint can never fill a flower.</li>
-            <li>Spray other jellyfish to turn them your color. At 100 units they join your team as a servant — their banked points are wiped and everything they earn goes to you.</li>
+            <li>Spray other jellyfish to turn them your color. Their color shifts gradually as your paint builds up, and at <strong>40 units</strong> they join your team as a servant — their banked points are wiped and everything they earn goes to you. Foreign paint fades back at <strong>half a unit per second</strong> while the target stays clear of fresh paint. If two colors hit the same jellyfish, the biggest contributor wins the conversion.</li>
             <li>First team to <strong>500 points</strong> wins, or the highest score when the 10-minute clock runs out.</li>
           </ul>
         </div>
@@ -352,7 +352,6 @@
         <div class="card">
           <button class="backlink" id="join-back" type="button">← Back</button>
           <h2>Join a match</h2>
-          <p class="sub">Enter the code shown on the host screen, then claim your name and color.</p>
 
           <div id="join-step-code">
             <label class="field"><span>Match code</span>
@@ -396,7 +395,7 @@
         <canvas id="game-canvas"></canvas>
 
         <div id="score-panel">
-          <h3>Scores <span class="goal">first to 500 · plants +20</span></h3>
+          <h3>Scores</h3>
           <div id="score-rows"><p class="note" style="margin:.2rem 0;">No players yet.</p></div>
         </div>
 
@@ -651,8 +650,8 @@
        GAME ENGINE — runs on the host screen. Logical arena: 1280 x 720.
        ===================================================================== */
     var AW = 1280, AH = 720;
-    var PLANT_CAP = 30, PLANT_POINTS = 20, CONVERT_UNITS = 100;
-    var FIRE_PER_SEC = 3, HEAL_PER_SEC = 1;
+    var PLANT_CAP = 30, PLANT_POINTS = 20, CONVERT_UNITS = 40;
+    var FIRE_PER_SEC = 3, HEAL_PER_SEC = 0.5;
     /* paint supply: 100 units, refills 1/sec. Hold = liquid stream draining
        3/sec; quick tap = one paint ball carrying 3 units and costing 3. */
     var SUPPLY_MAX = 100, SUPPLY_REFILL = 1;
@@ -764,7 +763,7 @@
       var base = this.teamColor(p), total = this.foreignTotal(p);
       if(total <= 0.5) return base;
       var fc = this.foreignColor(p); if(!fc) return base;
-      return mixRgb([ {c:base, w:100}, {c:fc, w:total} ]);
+      return mixRgb([ {c:base, w:CONVERT_UNITS}, {c:fc, w:total} ]);
     };
 
     Game.prototype.biggestKey = function(map){
@@ -797,8 +796,9 @@
        no master, no servitude. Black is a team of its own (masterId
        BLACK_ID): black jellyfish spray black paint, which converts others
        by the normal rules but can never fill a flower. An original leader
-       turned black takes their whole team with them and loses banked
-       points, exactly like a normal conversion. */
+       converted to black takes their whole team with them and loses banked
+       points, exactly like a normal conversion. No announcement text:
+       the black jellyfish and the phone color bar carry the state. */
     Game.prototype.convertToBlack = function(victim){
       var oldMasterId = victim.masterId;
       if(oldMasterId === victim.id){
@@ -806,13 +806,10 @@
         this.players.forEach(function(pl){
           if(pl.masterId === oldMasterId){ pl.masterId = BLACK_ID; pl.foreign = {}; }
         });
-        this.lastEvent = victim.name + "'s whole team was turned BLACK by bomb paint!";
       } else {
         victim.masterId = BLACK_ID;
-        this.lastEvent = victim.name + " was turned black!";
       }
       victim.foreign = {};
-      this.floaters.push({ x:victim.x, y:victim.y-52, text:"BLACK!", c:BLACK_COLOR, t:0 });
     };
 
     Game.prototype.spawnPlant = function(){
@@ -869,13 +866,14 @@
       /* every unfinished plant is destroyed; plants already melting
          (completed) are allowed to finish their pour */
       this.plants = this.plants.filter(function(pl){ return pl.state === "melting"; });
-      /* black splash: 100 units at contact range, fading with distance
-         to zero at the edge of the blast. It lands as foreign black
-         paint, so the normal heal/convert rules take it from there. */
+      /* black splash: a full conversion's worth (CONVERT_UNITS) at
+         contact range, fading with distance to zero at the edge of the
+         blast. It lands as foreign black paint, so the normal
+         heal/convert rules take it from there. */
       this.players.forEach(function(p){
         var d = Math.sqrt(dist2(p.x, p.y, b.x, b.y));
         if(d > BOMB_BLAST_R) return;
-        var amt = d <= 50 ? 100 : Math.round(100 * (1 - (d - 50) / (BOMB_BLAST_R - 50)));
+        var amt = d <= 50 ? CONVERT_UNITS : Math.round(CONVERT_UNITS * (1 - (d - 50) / (BOMB_BLAST_R - 50)));
         if(amt <= 0) return;
         p.foreign[BLACK_ID] = (p.foreign[BLACK_ID] || 0) + amt;
         self.floaters.push({ x:p.x, y:p.y-56, text:"+" + amt + " black", c:BLACK_COLOR, t:0 });
@@ -947,7 +945,7 @@
           rows.push({ id:p.id, name:p.name, color:p.homeColor, score:p.score, team:team });
         }
       });
-      /* jellyfish turned black share one row — black is its own team */
+      /* black jellyfish share one row — black is its own team */
       var blackTeam = 0, blackScore = 0;
       this.players.forEach(function(p){ if(p.masterId === BLACK_ID){ blackTeam++; blackScore += p.score; } });
       if(blackTeam) rows.push({ id:BLACK_ID, name:"Black", color:BLACK_COLOR, score:blackScore, team:blackTeam });
@@ -1150,7 +1148,7 @@
         } else {
           p.trailAcc = 0;
         }
-        /* healing: foreign paint fades at 1 unit/sec */
+        /* healing: foreign paint fades at HEAL_PER_SEC (0.5 units/sec) */
         var total = self.foreignTotal(p);
         if(total > 0){
           var decay = Math.min(total, HEAL_PER_SEC*dt);
@@ -1426,11 +1424,7 @@
       ctx.font = "800 14px Nunito, sans-serif"; ctx.fillStyle = "#20242a";
       var label = (p.masterId === p.id ? "👑 " : "") + p.name;
       ctx.fillText(label, p.x, p.y - 48);
-      if(p.masterId === BLACK_ID){
-        ctx.font = "700 11px Nunito, sans-serif"; ctx.fillStyle = "#20242a";
-        ctx.fillText("turned black", p.x, p.y - 33);
-      }
-      else if(p.masterId !== p.id){
+      if(p.masterId !== p.id && p.masterId !== BLACK_ID){
         var m = game.players.get(p.masterId);
         ctx.font = "700 11px Nunito, sans-serif"; ctx.fillStyle = "#5b6470";
         ctx.fillText("serving " + (m ? m.name : "?"), p.x, p.y - 33);
@@ -2018,7 +2012,7 @@
       }
       else if(msg.type === "lobby"){
         if(ctrl.joined && d.status === "playing" && $("ctrl-status").textContent.indexOf("Waiting") >= 0)
-          $("ctrl-status").textContent = "Match is live — grow flowers, turn rivals!";
+          $("ctrl-status").textContent = "Match is live";
       }
     }
 
@@ -2042,16 +2036,16 @@
       f.style.width = s.foreignPct + "%";
       f.style.background = s.foreignColor || "transparent";
       $("ctrl-team-line").textContent = s.isBlack
-        ? "You're BLACK — your paint turns others, but can't fill flowers"
+        ? "You're BLACK"
         : s.isServant
-        ? "You serve " + s.masterName + " — your points are theirs now"
-        : (s.foreignPct > 2 ? "You're being turned! Shake it off by staying clear" : "You lead your own color");
+        ? "You serve " + s.masterName
+        : (s.foreignPct > 2 ? "You're being turned!" : "You lead your own color");
       $("ctrl-score").firstChild.textContent = s.isServant ? (s.masterName + "'s score " + s.masterScore) : ("Your score " + s.masterScore);
       $("ctrl-score").querySelector(".sub2").textContent =
         s.status === "playing" ? ("Time left " + fmtTime(s.timeLeft) + " · first to " + WIN_SCORE)
         : s.status === "ended" ? "Final" : "Waiting for the match to start";
       if(s.status === "playing" && $("ctrl-status").textContent.indexOf("Waiting") >= 0)
-        $("ctrl-status").textContent = "Match is live — grow flowers, turn rivals!";
+        $("ctrl-status").textContent = "Match is live";
       if(s.lastEvent && s.lastEvent !== ctrlLastEvent){
         ctrlLastEvent = s.lastEvent;
         if(s.lastEvent.indexOf(ctrl.name) >= 0 || s.lastEvent.indexOf("serves") >= 0 || s.lastEvent.indexOf("turned") >= 0 || s.lastEvent.toLowerCase().indexOf("bomb") >= 0)
@@ -2152,8 +2146,8 @@
           $("join-found-pill").textContent = "Match " + code + " found — " + (msg.data.players ? msg.data.players.length : 0) + " player(s) in the lobby";
           takenHues = (msg.data.players || []).filter(function(p){ return p.masterId === p.id; }).map(function(p){ return rgbToHsl(p.color).h; });
           $("join-lobby-note").textContent = takenHues.length
-            ? "Colors already claimed are crossed out on the wheel."
-            : "No colors claimed yet — the whole wheel is yours.";
+            ? ""
+            : "No colors claimed yet.";
           drawWheel();
         }
       });
@@ -2161,7 +2155,7 @@
       setTimeout(function(){ probeBus && probeBus.send("hello", {}); }, 700);
       setTimeout(function(){
         if(probeBus && !answered && probeCode === code){
-          $("join-lobby-note").textContent = "No host answered yet for code " + code + ". You can still try to join — if the host screen is open in another tab of this browser it will pick you up when the match starts polling. In local demo mode, host and phones must be tabs of the same browser.";
+          $("join-lobby-note").textContent = "No host answered yet for code " + code + " — you can still try to join.";
         }
       }, 2600);
     }
