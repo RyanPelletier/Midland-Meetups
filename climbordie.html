@@ -22,15 +22,15 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
       :root{
         color-scheme: light dark;
-        --bg:#f3ecdd; --panel:#fffaf0; --panel2:#f8efdb; --ink:#2e2417; --muted:#7a6a52;
-        --accent:#b3541e; --accent-ink:#fff7ea; --green:#3e6b34; --line:#e0d3b8;
-        --danger:#c0392b; --shadow:0 10px 30px rgba(62,42,16,.18);
+        --bg:#ffffff; --panel:#ffffff; --panel2:#f5f5f3; --ink:#141412; --muted:#8b8b86;
+        --accent:#141412; --accent-ink:#ffffff; --green:#141412; --line:#e8e6e1;
+        --danger:#c23b2e; --shadow:none;
       }
       @media (prefers-color-scheme: dark){
         :root{
-          --bg:#1c1712; --panel:#2a2119; --panel2:#332820; --ink:#f0e6d2; --muted:#b3a284;
-          --accent:#e07b39; --accent-ink:#221503; --green:#7fb069; --line:#453723;
-          --danger:#e06c5c; --shadow:0 10px 30px rgba(0,0,0,.5);
+          --bg:#0e0e0e; --panel:#141414; --panel2:#1d1d1b; --ink:#f2f2ef; --muted:#9b9b96;
+          --accent:#f2f2ef; --accent-ink:#141412; --green:#f2f2ef; --line:#2b2b28;
+          --danger:#e06c5c; --shadow:none;
         }
       }
       *{ box-sizing:border-box; }
@@ -40,31 +40,31 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
         -webkit-tap-highlight-color: transparent;
       }
-      h1,h2,h3{ font-family:"Trebuchet MS","Segoe UI",system-ui,sans-serif; margin:0; }
+      h1,h2,h3{ font-family:system-ui,-apple-system,"Segoe UI",sans-serif; margin:0; font-weight:600; letter-spacing:-.02em; }
       .hidden{ display:none !important; }
       .center{ text-align:center; }
       .muted{ color:var(--muted); }
       .btn{
-        display:inline-block; cursor:pointer; font:inherit; font-weight:800; font-size:17px;
-        border:2px solid var(--accent); background:var(--accent); color:var(--accent-ink);
-        border-radius:12px; padding:12px 20px; min-height:48px;
+        display:inline-block; cursor:pointer; font:inherit; font-weight:600; font-size:15px;
+        border:1px solid var(--accent); background:var(--accent); color:var(--accent-ink);
+        border-radius:6px; padding:12px 20px; min-height:48px;
       }
-      .btn:disabled{ opacity:.45; cursor:default; }
-      .btn.ghost{ background:transparent; color:var(--accent); }
-      .btn.green{ background:var(--green); border-color:var(--green); color:#fff; }
-      .btn.small{ font-size:14px; padding:8px 14px; min-height:40px; }
+      .btn:disabled{ opacity:.35; cursor:default; }
+      .btn.ghost{ background:transparent; color:var(--ink); }
+      .btn.green{ background:var(--green); border-color:var(--green); color:var(--accent-ink); }
+      .btn.small{ font-size:13px; padding:8px 14px; min-height:40px; }
       .card{
-        background:var(--panel); border:1px solid var(--line); border-radius:16px;
-        box-shadow:var(--shadow); padding:22px;
+        background:var(--panel); border:1px solid var(--line); border-radius:8px;
+        box-shadow:none; padding:28px;
       }
       main{ max-width:1180px; margin:0 auto; padding:18px 14px 40px; }
 
       /* ---------- home ---------- */
-      .home-wrap{ max-width:560px; margin:4vh auto 0; }
+      .home-wrap{ max-width:480px; margin:8vh auto 0; }
       .home-card{ text-align:center; }
-      .home-card h1{ font-size:44px; letter-spacing:.5px; }
-      .home-card .tag{ font-size:18px; color:var(--muted); margin:8px 0 24px; }
-      .home-card .btn{ width:100%; margin-bottom:12px; font-size:19px; }
+      .home-card h1{ font-size:32px; letter-spacing:-.03em; }
+      .home-card .tag{ font-size:15px; color:var(--muted); margin:8px 0 24px; }
+      .home-card .btn{ width:100%; margin-bottom:10px; font-size:15px; }
       .divider{ display:flex; align-items:center; gap:12px; color:var(--muted); margin:18px 0 6px; font-size:14px; }
       .divider::before,.divider::after{ content:""; flex:1; border-top:1px solid var(--line); }
       .howto{ text-align:left; margin-top:22px; font-size:15px; line-height:1.55; color:var(--muted); }
@@ -75,8 +75,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       .field{ margin-bottom:14px; text-align:left; }
       .field label{ display:block; font-weight:700; margin-bottom:6px; font-size:15px; }
       .field input{
-        width:100%; padding:13px 14px; font-size:20px; border:2px solid var(--line);
-        border-radius:10px; background:var(--panel2); color:var(--ink); font:inherit;
+        width:100%; padding:13px 14px; font-size:18px; border:1px solid var(--line);
+        border-radius:6px; background:var(--panel); color:var(--ink); font:inherit;
       }
       .field input.code{ text-transform:uppercase; letter-spacing:6px; font-weight:800; text-align:center; font-size:26px; }
       #join-status{ margin-top:14px; font-size:15px; min-height:22px; }
@@ -87,51 +87,50 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       #host-top{ display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:10px; }
       .pill{
         display:inline-flex; align-items:center; gap:7px; background:var(--panel);
-        border:1px solid var(--line); border-radius:999px; padding:6px 14px; font-weight:700; font-size:15px;
+        border:1px solid var(--line); border-radius:999px; padding:5px 12px; font-weight:500; font-size:13px; color:var(--muted);
       }
-      .pill b{ font-size:19px; }
+      .pill b{ font-size:14px; color:var(--ink); font-weight:600; }
       #host-alert{
-        background:#fbe9e4; color:var(--danger); border:1px solid var(--danger);
-        border-radius:10px; padding:10px 14px; font-weight:600; margin-bottom:10px; font-size:15px;
+        background:var(--panel2); color:var(--danger); border:1px solid var(--danger);
+        border-radius:6px; padding:10px 14px; font-weight:500; margin-bottom:10px; font-size:14px;
       }
-      @media (prefers-color-scheme: dark){ #host-alert{ background:#3a2320; } }
       #host-main{ display:flex; gap:14px; align-items:flex-start; }
       #canvas-wrap{ flex:1 1 auto; min-width:0; }
       #game-canvas{
-        width:100%; height:auto; display:block; border-radius:14px;
-        border:1px solid var(--line); box-shadow:var(--shadow); background:#f6e3c5;
+        width:100%; height:auto; display:block; border-radius:4px;
+        border:1px solid var(--line); box-shadow:none; background:#ffffff;
       }
-      #host-status{ margin-top:9px; font-size:15px; font-weight:600; color:var(--muted); min-height:20px; }
+      #host-status{ margin-top:9px; font-size:13px; font-weight:500; color:var(--muted); min-height:20px; }
       #host-side{ flex:0 0 300px; width:300px; display:flex; flex-direction:column; gap:14px; }
-      #qr-box{ width:190px; height:190px; margin:10px auto; background:#fff; border-radius:10px; padding:8px; display:flex; align-items:center; justify-content:center; overflow:hidden; }
+      #qr-box{ width:180px; height:180px; margin:10px auto; background:#fff; border:1px solid var(--line); border-radius:4px; padding:8px; display:flex; align-items:center; justify-content:center; overflow:hidden; }
       #qr-box svg{ width:100%; height:100%; }
-      .big-code{ font-size:52px; font-weight:900; letter-spacing:10px; text-align:center; line-height:1.05; }
-      .join-url{ font-size:12.5px; word-break:break-all; color:var(--muted); text-align:center; }
+      .big-code{ font-size:40px; font-weight:600; letter-spacing:12px; text-align:center; line-height:1.05; }
+      .join-url{ font-size:12px; word-break:break-all; color:var(--muted); text-align:center; }
       .pchip{
-        display:inline-block; color:#fff; font-weight:800; border-radius:999px;
-        padding:6px 14px; margin:0 6px 8px 0; font-size:16px; text-shadow:0 1px 2px rgba(0,0,0,.35);
+        display:inline-block; color:#fff; font-weight:600; border-radius:999px;
+        padding:4px 12px; margin:0 6px 8px 0; font-size:13px;
       }
       .map-picker{ display:flex; flex-direction:column; gap:8px; margin:10px 0; }
       .map-opt{
-        display:flex; gap:10px; align-items:flex-start; text-align:left; cursor:pointer;
-        background:var(--panel2); border:2px solid var(--line); border-radius:12px; padding:10px 12px;
+        display:flex; gap:12px; align-items:center; text-align:left; cursor:pointer;
+        background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:10px 12px;
         font:inherit; color:var(--ink); width:100%;
       }
-      .map-opt.sel{ border-color:var(--accent); }
-      .map-opt .swatch{ flex:0 0 34px; width:34px; height:34px; border-radius:9px; border:1px solid rgba(0,0,0,.25); }
-      .map-opt .mn{ font-weight:800; font-size:16px; }
-      .map-opt .md{ font-size:13px; color:var(--muted); line-height:1.35; }
+      .map-opt.sel{ border-color:var(--ink); }
+      .map-opt .swatch{ flex:0 0 10px; width:10px; height:10px; border-radius:50%; }
+      .map-opt .mn{ font-weight:600; font-size:14px; }
+      .map-opt .md{ font-size:12.5px; color:var(--muted); line-height:1.4; }
       .score-row{
-        display:flex; align-items:center; gap:10px; padding:8px 4px; border-bottom:1px solid var(--line);
-        font-size:17px;
+        display:flex; align-items:center; gap:10px; padding:7px 2px; border-bottom:1px solid var(--line);
+        font-size:14px;
       }
       .score-row:last-child{ border-bottom:none; }
-      .score-row .rk{ font-size:20px; font-weight:900; width:30px; flex:none; color:var(--muted); font-variant-numeric:tabular-nums; }
-      .score-row .dot{ width:16px; height:16px; border-radius:50%; flex:none; box-shadow:inset 0 0 0 2px rgba(255,255,255,.4); }
-      .score-row .nm{ flex:1 1 auto; font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-      .score-row .sc{ font-weight:800; font-variant-numeric:tabular-nums; }
-      .score-row.out{ opacity:.45; }
-      .score-row.leader{ background:var(--panel2); border-radius:10px; }
+      .score-row .rk{ font-size:13px; font-weight:500; width:22px; flex:none; color:var(--muted); font-variant-numeric:tabular-nums; }
+      .score-row .dot{ width:9px; height:9px; border-radius:50%; flex:none; }
+      .score-row .nm{ flex:1 1 auto; font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+      .score-row .sc{ font-weight:600; font-variant-numeric:tabular-nums; }
+      .score-row.out{ opacity:.4; }
+      .score-row.leader{ background:transparent; }
       @media (max-width:900px){
         #host-main{ flex-direction:column; }
         #host-side{ flex:none; width:100%; }
@@ -139,75 +138,75 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
 
       /* ---------- end overlay ---------- */
       #end-overlay{
-        position:fixed; inset:0; background:rgba(20,12,4,.55); z-index:40;
+        position:fixed; inset:0; background:rgba(10,10,10,.4); z-index:40;
         display:flex; align-items:center; justify-content:center; padding:16px;
       }
-      #end-card{ max-width:520px; width:100%; max-height:88vh; overflow:auto; }
-      #end-card h2{ font-size:34px; text-align:center; }
-      #end-sub{ text-align:center; color:var(--muted); margin:6px 0 14px; font-size:16px; }
+      #end-card{ max-width:480px; width:100%; max-height:88vh; overflow:auto; }
+      #end-card h2{ font-size:26px; text-align:center; }
+      #end-sub{ text-align:center; color:var(--muted); margin:6px 0 14px; font-size:14px; }
 
       /* ---------- controller ---------- */
       #view-controller{ max-width:560px; margin:0 auto; }
       #ctrl-band{
-        border-radius:16px; padding:16px 18px; color:#fff; margin-bottom:12px;
-        text-shadow:0 1px 3px rgba(0,0,0,.4); box-shadow:var(--shadow);
+        border-radius:8px; padding:16px 18px; color:#fff; margin-bottom:12px;
+        box-shadow:none;
       }
-      #ctrl-band .nm{ font-size:24px; font-weight:900; }
-      #ctrl-band .row{ display:flex; justify-content:space-between; align-items:baseline; margin-top:4px; font-size:16px; font-weight:700; }
-      #ctrl-hp-wrap{ background:rgba(0,0,0,.35); border-radius:999px; height:22px; margin-top:10px; overflow:hidden; }
-      #ctrl-hp-fill{ height:100%; width:100%; background:#7dd069; border-radius:999px; transition:width .25s; }
-      #ctrl-status{ display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; min-height:28px; }
+      #ctrl-band .nm{ font-size:20px; font-weight:600; letter-spacing:-.01em; }
+      #ctrl-band .row{ display:flex; justify-content:space-between; align-items:baseline; margin-top:4px; font-size:14px; font-weight:500; }
+      #ctrl-hp-wrap{ background:rgba(255,255,255,.3); border-radius:999px; height:4px; margin-top:12px; overflow:hidden; }
+      #ctrl-hp-fill{ height:100%; width:100%; background:#fff; border-radius:999px; transition:width .25s; }
+      #ctrl-status{ display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; min-height:24px; }
       .status-chip{
-        background:rgba(0,0,0,.4); border-radius:999px; padding:4px 12px;
-        font-size:14px; font-weight:800;
+        background:rgba(0,0,0,.25); border-radius:999px; padding:3px 10px;
+        font-size:12px; font-weight:600;
       }
-      .panel{ background:var(--panel); border:1px solid var(--line); border-radius:16px; box-shadow:var(--shadow); padding:18px; }
+      .panel{ background:var(--panel); border:1px solid var(--line); border-radius:8px; box-shadow:none; padding:18px; }
       #wait-panel{ text-align:center; }
-      #wait-panel h2{ font-size:26px; margin-bottom:8px; }
+      #wait-panel h2{ font-size:22px; margin-bottom:8px; }
       #ctrl-play{ touch-action:none; user-select:none; -webkit-user-select:none; }
       .steer-row{ display:flex; gap:10px; align-items:stretch; margin-bottom:12px; }
       #tilt-meter{
-        flex:1 1 auto; background:var(--panel2); border:1px solid var(--line); border-radius:12px;
-        position:relative; height:56px; overflow:hidden;
+        flex:1 1 auto; background:var(--panel); border:1px solid var(--line); border-radius:6px;
+        position:relative; height:48px; overflow:hidden;
       }
-      #tilt-meter .mid{ position:absolute; left:50%; top:0; bottom:0; width:2px; background:var(--line); }
+      #tilt-meter .mid{ position:absolute; left:50%; top:0; bottom:0; width:1px; background:var(--line); }
       #tilt-dot{
-        position:absolute; top:50%; left:50%; width:26px; height:26px; border-radius:50%;
-        transform:translate(-50%,-50%); box-shadow:var(--shadow);
+        position:absolute; top:50%; left:50%; width:16px; height:16px; border-radius:50%;
+        transform:translate(-50%,-50%); box-shadow:none;
       }
-      #tilt-label{ position:absolute; inset:auto 0 3px 0; text-align:center; font-size:11px; font-weight:700; color:var(--muted); letter-spacing:1px; }
+      #tilt-label{ position:absolute; inset:auto 0 3px 0; text-align:center; font-size:10px; font-weight:500; color:var(--muted); letter-spacing:.12em; }
       .dpad-btn{
-        flex:1 1 0; font-size:34px; font-weight:900; min-height:76px; border-radius:14px;
-        border:2px solid var(--line); background:var(--panel2); color:var(--ink); cursor:pointer;
+        flex:1 1 0; font-size:22px; font-weight:400; min-height:68px; border-radius:6px;
+        border:1px solid var(--line); background:var(--panel); color:var(--ink); cursor:pointer;
         touch-action:none; user-select:none; -webkit-user-select:none;
       }
-      .dpad-btn.held{ background:var(--accent); color:var(--accent-ink); border-color:var(--accent); }
-      .action-row{ display:flex; gap:12px; }
+      .dpad-btn.held{ background:var(--ink); color:var(--bg); border-color:var(--ink); }
+      .action-row{ display:flex; gap:10px; }
       .big-btn{
-        flex:1 1 0; min-height:118px; border-radius:18px; border:none; cursor:pointer;
-        font:inherit; font-weight:900; color:#fff; text-shadow:0 1px 3px rgba(0,0,0,.35);
-        box-shadow:var(--shadow); touch-action:none; user-select:none; -webkit-user-select:none;
+        flex:1 1 0; min-height:104px; border-radius:8px; cursor:pointer;
+        font:inherit; font-weight:600; color:#fff;
+        box-shadow:none; touch-action:none; user-select:none; -webkit-user-select:none;
         display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px;
       }
-      .big-btn .bt{ font-size:30px; letter-spacing:1px; }
-      .big-btn .bs{ font-size:13px; font-weight:700; opacity:.85; }
-      #btn-jump{ background:var(--green); }
-      #btn-attack{ background:var(--accent); position:relative; overflow:hidden; }
+      .big-btn .bt{ font-size:20px; letter-spacing:.06em; }
+      .big-btn .bs{ font-size:12px; font-weight:500; opacity:.7; }
+      #btn-jump{ background:var(--panel); color:var(--ink); border:1px solid var(--ink); }
+      #btn-attack{ background:var(--ink); color:var(--bg); border:1px solid var(--ink); position:relative; overflow:hidden; }
       #btn-attack .cool{
         position:absolute; left:0; bottom:0; height:100%; width:0%;
-        background:rgba(0,0,0,.28); pointer-events:none;
+        background:rgba(255,255,255,.3); pointer-events:none;
       }
       .big-btn:active{ transform:scale(.97); }
       .big-btn:disabled{ opacity:.5; }
       #steer-toggle{ width:100%; margin-top:12px; }
       #ctrl-toast{
         position:fixed; left:50%; bottom:26px; transform:translateX(-50%); z-index:50;
-        background:var(--ink); color:var(--bg); font-weight:800; font-size:17px;
-        padding:12px 22px; border-radius:999px; box-shadow:var(--shadow); max-width:92vw; text-align:center;
+        background:var(--ink); color:var(--bg); font-weight:500; font-size:14px;
+        padding:10px 20px; border-radius:999px; box-shadow:none; max-width:92vw; text-align:center;
       }
       #end-banner{
-        background:var(--panel2); border:2px solid var(--accent); border-radius:14px;
-        padding:14px 16px; font-size:18px; font-weight:700; text-align:center; margin-bottom:12px;
+        background:var(--panel); border:1px solid var(--ink); border-radius:6px;
+        padding:14px 16px; font-size:15px; font-weight:600; text-align:center; margin-bottom:12px;
       }
     </style>
   </head>
@@ -546,37 +545,37 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     var REGEN = 5;                    /* hp per second */
     var FAINT_S = 5;
     var PALETTE = [
-      { name:"Red",    css:"#c0392b" },
-      { name:"Blue",   css:"#2471a3" },
-      { name:"Green",  css:"#1e8449" },
-      { name:"Purple", css:"#7d3c98" },
-      { name:"Teal",   css:"#148f77" },
-      { name:"Pink",   css:"#c2185b" },
-      { name:"Brown",  css:"#8d6e63" },
-      { name:"Slate",  css:"#546e7a" }
+      { name:"Red",    css:"#d1495b" },
+      { name:"Blue",   css:"#3a6ea5" },
+      { name:"Green",  css:"#5a9367" },
+      { name:"Purple", css:"#7a5c90" },
+      { name:"Teal",   css:"#4a908a" },
+      { name:"Pink",   css:"#c06c84" },
+      { name:"Brown",  css:"#8a7a6b" },
+      { name:"Slate",  css:"#6b7a8a" }
     ];
     /* Status bitmask shared with phones (pure state, drawn as icon chips). */
     var ST = { BURN:1, DIZZY:2, TRAP:4, FAINT:8 };
 
     var MAPS = {
       classic: {
-        name:"Classic Tower", swatch:"#c98d54",
+        name:"Classic Tower", swatch:"#141412",
         desc:"A balanced mix of everything the tower can throw at you.",
-        sky:"#f6e3c5", wall:"#ecd9b4", wallEdge:"#d3ba85", plat:"#a9713f", platTop:"#c98d54", dark:false,
+        sky:"#ffffff", wall:"#ffffff", wallEdge:"#e8e6e1", plat:"#141412", platTop:"#141412", dark:false,
         hazardBase:0.30, slippery:false,
         weights:{ spring:20, fan:14, web:13, spore:15, fire:13, spike:15 }
       },
       lava: {
-        name:"Lava Tower", swatch:"#c1441e",
+        name:"Lava Tower", swatch:"#c23b2e",
         desc:"More fire vents and launch fans. Watch the floor — and the air.",
-        sky:"#40200f", wall:"#5f2f16", wallEdge:"#7a3d1c", plat:"#6e3a1e", platTop:"#9c5426", dark:true,
+        sky:"#111110", wall:"#141414", wallEdge:"#2b2b28", plat:"#f2f2ef", platTop:"#f2f2ef", dark:true,
         hazardBase:0.37, slippery:false,
         weights:{ spring:13, fan:26, web:8, spore:8, fire:31, spike:14 }
       },
       frost: {
-        name:"Frost Tower", swatch:"#7fa6c4",
+        name:"Frost Tower", swatch:"#8aa8b8",
         desc:"Slippery ledges with drift, and webs everywhere. Momentum is a hazard too.",
-        sky:"#e3eef6", wall:"#c3d8e8", wallEdge:"#9dbfd8", plat:"#5d84a5", platTop:"#86aecd", dark:false,
+        sky:"#f7f9fa", wall:"#ffffff", wallEdge:"#dee6ea", plat:"#2f3e46", platTop:"#2f3e46", dark:false,
         hazardBase:0.35, slippery:true,
         weights:{ spring:16, fan:10, web:29, spore:16, fire:4, spike:15 }
       }
@@ -1190,7 +1189,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         return '<div class="score-row' + (s.out ? " out" : "") + (i === 0 && game.phase === "playing" ? " leader" : "") + '">' +
           '<span class="rk">' + (i + 1) + '</span>' +
           '<span class="dot" style="background:' + s.color + '"></span>' +
-          '<span class="nm">' + esc(s.name) + (s.winner ? " 👑" : "") + '</span>' +
+          '<span class="nm">' + esc(s.name) + (s.winner ? " ★" : "") + '</span>' +
           '<span class="sc">' + s.height + "m</span></div>";
       }).join("") : '<p class="muted">No players yet.</p>';
       $("hud-alive").textContent = game.aliveList().length + " / " + game.order.length;
@@ -1328,7 +1327,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         return '<div class="score-row' + (s.out ? " out" : "") + '">' +
           '<span class="rk">' + (i + 1) + '</span>' +
           '<span class="dot" style="background:' + s.color + '"></span>' +
-          '<span class="nm">' + esc(s.name) + (s.winner ? " 👑" : "") + '</span>' +
+          '<span class="nm">' + esc(s.name) + (s.winner ? " ★" : "") + '</span>' +
           '<span class="sc">' + s.height + "m</span></div>";
       }).join("");
       $("end-overlay").classList.remove("hidden");
@@ -1353,254 +1352,209 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       renderLobby(game);
     }
 
-    /* ---------------- host drawing ---------------- */
+    /* ---------------- host drawing — minimal: flat ink on paper ----------------
+       One ink color per tower, hairlines instead of textures, climbers are
+       plain dots. Hazards are single small glyphs above each ledge bar. */
     function drawGame(game, ts){
       var cv = $("game-canvas");
       var ctx = cv.getContext("2d");
       var map = game.map, now = game.now;
       var camY = game.camY;
+      var ink = map.plat;
+      var mute = map.dark ? "#9b9b96" : "#8b8b86";
+      var faint = map.dark ? "#2b2b28" : "#e8e6e1";
+      var danger = "#c23b2e";
+      var flame = "#d97a2b";
       function sx(x){ return FIELD_X + x; }
       function sy(y){ return AH - (y - camY); }
-      /* sky + tower wall */
+      /* flat ground + two hairlines for the tower shaft */
       ctx.fillStyle = map.sky; ctx.fillRect(0, 0, AW, AH);
-      ctx.fillStyle = map.wall; ctx.fillRect(FIELD_X, 0, WORLD_W, AH);
-      ctx.strokeStyle = map.wallEdge; ctx.lineWidth = 3;
-      var brickOff = Math.floor(camY / 46) % 2;
-      ctx.globalAlpha = 0.5;
-      for(var by = -(camY % 46); by < AH; by += 46){
-        ctx.beginPath(); ctx.moveTo(FIELD_X, by); ctx.lineTo(FIELD_X + WORLD_W, by); ctx.stroke();
-        var row = Math.round((camY + (AH - by)) / 46);
-        for(var bx = FIELD_X + ((row + brickOff) % 2) * 60; bx < FIELD_X + WORLD_W; bx += 120){
-          ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx, by + 46); ctx.stroke();
-        }
-      }
-      ctx.globalAlpha = 1;
-      ctx.fillStyle = map.wallEdge;
-      ctx.fillRect(FIELD_X - 8, 0, 8, AH); ctx.fillRect(FIELD_X + WORLD_W, 0, 8, AH);
+      ctx.strokeStyle = map.wallEdge; ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(FIELD_X + .5, 0); ctx.lineTo(FIELD_X + .5, AH);
+      ctx.moveTo(FIELD_X + WORLD_W + .5, 0); ctx.lineTo(FIELD_X + WORLD_W + .5, AH);
+      ctx.stroke();
 
-      /* height meter (left rail): pure state — numbers + climber dots */
-      ctx.fillStyle = map.dark ? "rgba(0,0,0,.25)" : "rgba(255,255,255,.45)";
-      ctx.fillRect(0, 0, FIELD_X - 8, AH);
-      ctx.fillStyle = map.dark ? "#f3e2c8" : "#5a4632";
-      ctx.font = "800 17px system-ui, sans-serif"; ctx.textAlign = "left";
+      /* height rail: small numbers, tick, climber dots — nothing else */
+      ctx.fillStyle = mute;
+      ctx.font = "500 12px system-ui, sans-serif"; ctx.textAlign = "left";
       var topM = game.heightM(camY + VIEW_H), botM = game.heightM(camY);
       for(var m = botM; m <= topM + 1; m++){
         if(m % 25 !== 0) continue;
         var yy = sy(m * 50);
         if(yy < 14 || yy > AH - 6) continue;
-        ctx.fillText(m + "m", 14, yy + 6);
-        ctx.fillRect(64, yy, 26, 3);
+        ctx.fillText(m + "m", 14, yy + 4);
+        ctx.fillRect(56, yy, 18, 1);
       }
       game.playerList().forEach(function(p){
         if(p.elim) return;
-        var py = clamp(sy(p.y), 12, AH - 12);
+        var py = clamp(sy(p.y), 10, AH - 10);
         ctx.fillStyle = p.color;
-        ctx.beginPath(); ctx.arc(118, py, 10, 0, Math.PI * 2); ctx.fill();
-        ctx.strokeStyle = "rgba(0,0,0,.35)"; ctx.lineWidth = 2; ctx.stroke();
+        ctx.beginPath(); ctx.arc(112, py, 5, 0, Math.PI * 2); ctx.fill();
       });
-      ctx.font = "900 21px system-ui, sans-serif";
-      ctx.fillStyle = map.dark ? "#f3e2c8" : "#5a4632";
-      ctx.fillText(game.heightM(camY + VIEW_H) + "m", 14, 30);
+      ctx.font = "600 13px system-ui, sans-serif";
+      ctx.fillStyle = map.dark ? "#f2f2ef" : "#141412";
+      ctx.fillText(game.heightM(camY + VIEW_H) + "m", 14, 26);
 
-      /* platforms + hazards */
+      /* platforms: a 3px bar; hazards: one small glyph above it */
       game.platforms.forEach(function(pl){
         var yTop = sy(pl.y);
         if(yTop < -30 || yTop > AH + 40) return;
         var x0 = sx(pl.x);
-        ctx.fillStyle = map.plat;
-        ctx.fillRect(x0, yTop, pl.w, 15);
-        ctx.fillStyle = pl.hazard === "spike" ? "#8e2f23" : map.platTop;
-        ctx.fillRect(x0, yTop, pl.w, 5);
         var cx = x0 + pl.w / 2;
+        ctx.fillStyle = pl.hazard === "spike" ? danger : ink;
+        ctx.fillRect(x0, yTop, pl.w, 3);
         if(pl.hazard === "spring"){
-          ctx.strokeStyle = "#38618c"; ctx.lineWidth = 4;
+          ctx.strokeStyle = ink; ctx.lineWidth = 1.5;
           ctx.beginPath();
-          ctx.moveTo(cx - 15, yTop); ctx.lineTo(cx - 6, yTop - 9); ctx.lineTo(cx + 6, yTop - 18); ctx.lineTo(cx + 15, yTop - 24);
+          ctx.moveTo(cx - 7, yTop - 4); ctx.lineTo(cx, yTop - 11); ctx.lineTo(cx + 7, yTop - 4);
           ctx.stroke();
-          ctx.fillStyle = "#38618c"; ctx.fillRect(cx - 17, yTop - 29, 34, 6);
         } else if(pl.hazard === "spike"){
-          ctx.fillStyle = "#d8d3c8";
-          for(var sxi = x0 + 8; sxi < x0 + pl.w - 4; sxi += 16){
-            ctx.beginPath(); ctx.moveTo(sxi, yTop); ctx.lineTo(sxi + 6, yTop - 13); ctx.lineTo(sxi + 12, yTop); ctx.closePath(); ctx.fill();
+          ctx.fillStyle = danger;
+          for(var sxi = x0 + 10; sxi < x0 + pl.w - 6; sxi += 18){
+            ctx.beginPath(); ctx.moveTo(sxi, yTop); ctx.lineTo(sxi + 4, yTop - 7); ctx.lineTo(sxi + 8, yTop); ctx.closePath(); ctx.fill();
           }
         } else if(pl.hazard === "web"){
-          ctx.strokeStyle = pl.webUsed ? "rgba(240,240,240,.35)" : "rgba(250,250,250,.9)";
-          ctx.lineWidth = 2;
-          for(var wi = 0; wi < 4; wi++){
-            ctx.beginPath(); ctx.moveTo(x0 + 8, yTop - 2 - wi * 5); ctx.lineTo(x0 + pl.w - 8, yTop - 14 + wi * 3); ctx.stroke();
-          }
-          ctx.beginPath(); ctx.moveTo(cx - 16, yTop - 16); ctx.lineTo(cx + 16, yTop); ctx.stroke();
+          ctx.strokeStyle = pl.webUsed ? faint : mute; ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(cx - 12, yTop - 3); ctx.lineTo(cx + 12, yTop - 13);
+          ctx.moveTo(cx - 12, yTop - 13); ctx.lineTo(cx + 12, yTop - 3);
+          ctx.stroke();
         } else if(pl.hazard === "fire"){
-          ctx.fillStyle = "#4c3421"; ctx.fillRect(cx - 20, yTop - 8, 40, 8);
-          var fl = 16 + Math.sin(ts / 90 + cx) * 5;
-          ctx.fillStyle = "#e07b39";
-          ctx.beginPath(); ctx.moveTo(cx - 11, yTop - 8); ctx.quadraticCurveTo(cx, yTop - 8 - fl - 10, cx + 11, yTop - 8); ctx.closePath(); ctx.fill();
-          ctx.fillStyle = "#f4c542";
-          ctx.beginPath(); ctx.moveTo(cx - 6, yTop - 8); ctx.quadraticCurveTo(cx, yTop - 8 - fl, cx + 6, yTop - 8); ctx.closePath(); ctx.fill();
+          ctx.fillStyle = ink; ctx.fillRect(cx - 10, yTop - 3, 20, 2);
+          ctx.fillStyle = flame;
+          ctx.beginPath(); ctx.moveTo(cx - 5, yTop - 4); ctx.lineTo(cx, yTop - 15); ctx.lineTo(cx + 5, yTop - 4); ctx.closePath(); ctx.fill();
         } else if(pl.hazard === "spore" && pl.sporeAlive){
-          var bob = Math.sin(ts / 300 + cx) * 3;
-          ctx.fillStyle = "#7d9b4e";
-          ctx.beginPath(); ctx.arc(cx, yTop - 20 + bob, 13, 0, Math.PI * 2); ctx.fill();
-          ctx.fillStyle = "#a9c47c";
-          ctx.beginPath(); ctx.arc(cx - 4, yTop - 24 + bob, 5, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = ink; ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.arc(cx, yTop - 10, 5, 0, Math.PI * 2); ctx.stroke();
+          ctx.fillStyle = ink;
+          ctx.beginPath(); ctx.arc(cx, yTop - 10, 1.5, 0, Math.PI * 2); ctx.fill();
         } else if(pl.hazard === "fan"){
-          ctx.fillStyle = "#546e7a";
-          ctx.fillRect(cx - 17, yTop - 7, 34, 7);
-          ctx.save();
-          ctx.translate(cx, yTop - 16);
-          ctx.rotate(ts / 60);
-          ctx.fillStyle = "#90a4ae";
-          for(var bi = 0; bi < 3; bi++){
-            ctx.rotate(Math.PI * 2 / 3);
-            ctx.beginPath(); ctx.ellipse(0, -8, 4.5, 9, 0, 0, Math.PI * 2); ctx.fill();
-          }
-          ctx.restore();
-          ctx.fillStyle = "rgba(255,255,255,.55)";
-          var dirx = pl.dir;
-          for(var pi = 0; pi < 3; pi++){
-            var px = cx + dirx * (24 + ((ts / 9 + pi * 26) % 62));
-            ctx.beginPath(); ctx.arc(px, yTop - 16 - (pi % 2) * 5, 3, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = ink; ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.arc(cx, yTop - 10, 5, 0, Math.PI * 2); ctx.stroke();
+          ctx.fillStyle = ink;
+          ctx.beginPath(); ctx.arc(cx, yTop - 10, 1.5, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = mute; ctx.lineWidth = 1;
+          for(var fi = 0; fi < 2; fi++){
+            var fx0 = cx + pl.dir * (12 + fi * 8);
+            ctx.beginPath(); ctx.moveTo(fx0, yTop - 10); ctx.lineTo(fx0 + pl.dir * 6, yTop - 10); ctx.stroke();
           }
         }
       });
 
-      /* falling rocks: shadow telegraph, then the rock */
+      /* falling rocks: an outline marker while warned, a plain dot falling */
       game.rocks.forEach(function(r){
         var rx = sx(r.x);
         if(r.state === "warn"){
-          var shY = sy(game.camY + 30);
-          var pulse = 14 + Math.sin(ts / 70) * 4;
-          ctx.fillStyle = "rgba(30,20,10,.4)";
-          ctx.beginPath(); ctx.ellipse(rx, clamp(sy(r.y - 700), 40, AH - 30), pulse + 12, 8, 0, 0, Math.PI * 2); ctx.fill();
-          ctx.fillStyle = "#8d8577";
-          ctx.beginPath(); ctx.arc(rx, 26 + Math.sin(ts / 80) * 3, 15, 0, Math.PI * 2); ctx.fill();
-          ctx.fillStyle = "#6f675a";
-          ctx.beginPath(); ctx.arc(rx - 5, 22, 6, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = danger; ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.arc(rx, 22, 8, 0, Math.PI * 2); ctx.stroke();
+          ctx.fillStyle = danger;
+          ctx.beginPath(); ctx.arc(rx, 22, 2, 0, Math.PI * 2); ctx.fill();
           return;
         }
         var ry = sy(r.y);
-        ctx.fillStyle = "#8d8577";
-        ctx.beginPath(); ctx.arc(rx, ry, 19, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = "#6f675a";
-        ctx.beginPath(); ctx.arc(rx - 6, ry - 5, 7, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = mute;
+        ctx.beginPath(); ctx.arc(rx, ry, 10, 0, Math.PI * 2); ctx.fill();
       });
 
-      /* target markers: a ring in the attacker's color + arrow on whoever
-         each climber would hit right now — visible before they commit */
+      /* target markers: one thin ring on whoever each climber would hit */
       if(game.phase === "playing"){
-        game.playerList().forEach(function(p, ai){
+        game.playerList().forEach(function(p){
           if(p.elim || p.faintUntil > now || p.grabbedBy) return;
           var q = game.findTarget(p);
           if(!q) return;
-          var qx = sx(q.x), qy = sy(q.y + 22);
-          var rr = 34 + ai * 3 + Math.sin(ts / 130) * 2;
-          ctx.strokeStyle = p.color; ctx.lineWidth = 4;
-          ctx.beginPath(); ctx.arc(qx, qy, rr, 0, Math.PI * 2); ctx.stroke();
-          var px = sx(p.x), py = sy(p.y + 22);
-          var ang = Math.atan2(qy - py, qx - px);
-          var ax = qx - Math.cos(ang) * (rr + 13), ay = qy - Math.sin(ang) * (rr + 13);
-          ctx.fillStyle = p.color;
-          ctx.save(); ctx.translate(ax, ay); ctx.rotate(ang);
-          ctx.beginPath(); ctx.moveTo(9, 0); ctx.lineTo(-6, -6); ctx.lineTo(-6, 6); ctx.closePath(); ctx.fill();
-          ctx.restore();
+          ctx.strokeStyle = p.color; ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.arc(sx(q.x), sy(q.y + 6), 24, 0, Math.PI * 2); ctx.stroke();
         });
       }
 
-      /* popups: pure icon flashes, no words */
+      /* popups: small glyph flashes, no words */
       game.popups.forEach(function(pp){
         var a = 1 - pp.t / 0.9;
-        var px = sx(pp.x), py = sy(pp.y) - pp.t * 26;
+        var px = sx(pp.x), py = sy(pp.y) - pp.t * 22;
         ctx.globalAlpha = a;
-        ctx.font = "900 25px system-ui, sans-serif"; ctx.textAlign = "center";
+        ctx.font = "600 16px system-ui, sans-serif"; ctx.textAlign = "center";
         ctx.fillStyle = pp.color;
-        var glyph = pp.kind === "push" ? "➤" : pp.kind === "toss" ? "➶" : pp.kind === "faint" ? "✚" :
+        var glyph = pp.kind === "push" ? "→" : pp.kind === "toss" ? "↗" : pp.kind === "faint" ? "✚" :
                     pp.kind === "spike" ? "✸" : pp.kind === "trap" ? "✕" : pp.kind === "dizzy" ? "◎" : "»";
         ctx.fillText(glyph, px, py);
         ctx.globalAlpha = 1;
       });
 
-      /* climbers */
+      /* climbers: one flat dot. A white speck shows facing; status is a
+         single mark — line for trapped, triangle for burning, × for faint. */
       var drawOrder = game.playerList().slice().sort(function(a, b){ return (a.grabbedBy ? 1 : 0) - (b.grabbedBy ? 1 : 0); });
       drawOrder.forEach(function(p){
         if(p.elim) return;
-        var x = sx(p.x), yFeet = sy(p.y - 16), yTop = yFeet - 46;
+        var x = sx(p.x), yFeet = sy(p.y - 16);
+        var cy = yFeet - 15;                 /* dot centre */
         var fainted = p.faintUntil > now, trapped = p.trapUntil > now;
-        var burning = p.burnUntil > now, dizzy = p.dizzyUntil > now;
-        ctx.save();
-        if(fainted) ctx.globalAlpha = 0.75;
-        /* body */
-        ctx.fillStyle = p.color;
-        ctx.beginPath();
-        if(ctx.roundRect) ctx.roundRect(x - 15, yTop + 12, 30, 32, 9); else ctx.rect(x - 15, yTop + 12, 30, 32);
-        ctx.fill();
-        /* head */
-        ctx.fillStyle = "#f2c894";
-        ctx.beginPath(); ctx.arc(x, yTop + 6, 10, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = p.color;
-        ctx.beginPath(); ctx.arc(x, yTop + 3, 10, Math.PI, Math.PI * 2); ctx.fill();
-        /* eyes: closed when fainted, spirals when dizzy */
-        ctx.fillStyle = "#2e2417";
-        if(fainted){ ctx.fillRect(x - 6, yTop + 5, 4, 2); ctx.fillRect(x + 2, yTop + 5, 4, 2); }
-        else if(dizzy){
-          ctx.font = "900 11px system-ui"; ctx.textAlign = "center";
-          ctx.fillText("@", x - 4, yTop + 9); ctx.fillText("@", x + 4, yTop + 9);
-        } else { ctx.fillRect(x - 5, yTop + 4, 3, 4); ctx.fillRect(x + 2, yTop + 4, 3, 4); }
-        /* held victim: arms of the grabber drawn as a band + struggle wiggle handled in sim */
+        var burning = p.burnUntil > now;
+        /* grab tether */
         if(p.grabId){
           var v = game.players[p.grabId];
           if(v){
-            ctx.strokeStyle = p.color; ctx.lineWidth = 6;
-            ctx.beginPath(); ctx.moveTo(x + p.facing * 10, yTop + 26); ctx.lineTo(sx(v.x), sy(v.y + 6)); ctx.stroke();
+            ctx.strokeStyle = p.color; ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.moveTo(x, cy); ctx.lineTo(sx(v.x), sy(v.y - 16) - 15); ctx.stroke();
           }
+        }
+        ctx.save();
+        if(fainted) ctx.globalAlpha = 0.4;
+        ctx.fillStyle = p.color;
+        ctx.beginPath(); ctx.arc(x, cy, 15, 0, Math.PI * 2); ctx.fill();
+        if(fainted){
+          ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(x - 4, cy - 4); ctx.lineTo(x + 4, cy + 4);
+          ctx.moveTo(x + 4, cy - 4); ctx.lineTo(x - 4, cy + 4);
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = "#fff";
+          ctx.beginPath(); ctx.arc(x + p.facing * 6, cy, 3, 0, Math.PI * 2); ctx.fill();
         }
         if(trapped){
-          ctx.strokeStyle = "rgba(250,250,250,.95)"; ctx.lineWidth = 2.5;
-          for(var wi2 = 0; wi2 < 3; wi2++){
-            ctx.beginPath(); ctx.moveTo(x - 17, yTop + 14 + wi2 * 11); ctx.lineTo(x + 17, yTop + 8 + wi2 * 11); ctx.stroke();
-          }
-        }
-        if(burning){
-          var fl2 = 13 + Math.sin(ts / 70 + x) * 4;
-          ctx.fillStyle = "#e07b39";
-          ctx.beginPath(); ctx.moveTo(x - 10, yTop + 14); ctx.quadraticCurveTo(x - 13, yTop - fl2, x, yTop - fl2 - 7); ctx.quadraticCurveTo(x + 13, yTop - fl2, x + 10, yTop + 14); ctx.closePath(); ctx.fill();
-          ctx.fillStyle = "#f4c542";
-          ctx.beginPath(); ctx.moveTo(x - 5, yTop + 14); ctx.quadraticCurveTo(x, yTop - fl2 + 2, x + 5, yTop + 14); ctx.closePath(); ctx.fill();
+          ctx.strokeStyle = "#fff"; ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.moveTo(x - 10, cy); ctx.lineTo(x + 10, cy); ctx.stroke();
         }
         ctx.restore();
-        /* name + health bar: pure state */
-        ctx.font = "800 14px system-ui, sans-serif"; ctx.textAlign = "center";
-        ctx.fillStyle = map.dark ? "#f6e8d2" : "#3a2c1c";
-        ctx.fillText(p.name, x, yTop - 22);
-        ctx.fillStyle = "rgba(20,14,8,.55)";
-        ctx.fillRect(x - 21, yTop - 19, 42, 7);
-        ctx.fillStyle = p.hp > 50 ? "#69a84f" : (p.hp > 25 ? "#e0a039" : "#d84c33");
-        ctx.fillRect(x - 20, yTop - 18, 40 * clamp(p.hp, 0, 100) / 100, 5);
-        /* idle countdown: a number and a shrinking ring — state only */
+        if(burning){
+          ctx.fillStyle = flame;
+          ctx.beginPath(); ctx.moveTo(x - 5, cy - 16); ctx.lineTo(x, cy - 26); ctx.lineTo(x + 5, cy - 16); ctx.closePath(); ctx.fill();
+        }
+        /* name + health: small type, one thin bar in the player's color */
+        ctx.font = "500 12px system-ui, sans-serif"; ctx.textAlign = "center";
+        ctx.fillStyle = mute;
+        ctx.fillText(p.name, x, cy - 34);
+        ctx.fillStyle = faint;
+        ctx.fillRect(x - 16, cy - 30, 32, 3);
+        ctx.fillStyle = p.color;
+        ctx.fillRect(x - 16, cy - 30, 32 * clamp(p.hp, 0, 100) / 100, 3);
+        /* idle countdown: a number and a thin shrinking ring — state only */
         var idleFor = now - p.lastInputAt;
         if(game.phase === "playing" && !fainted && !trapped && !p.grabbedBy && idleFor >= IDLE_LIMIT - IDLE_WARN){
           var left = Math.ceil(IDLE_LIMIT - idleFor);
-          ctx.font = "900 26px system-ui, sans-serif";
-          ctx.fillStyle = "#d84c33";
-          ctx.fillText(String(left), x, yTop - 34);
-          ctx.strokeStyle = "#d84c33"; ctx.lineWidth = 3;
-          ctx.beginPath(); ctx.arc(x, yTop - 44, 15, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (IDLE_LIMIT - idleFor) / IDLE_WARN); ctx.stroke();
+          ctx.font = "600 14px system-ui, sans-serif";
+          ctx.fillStyle = danger;
+          ctx.fillText(String(left), x, cy - 44);
+          ctx.strokeStyle = danger; ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.arc(x, cy, 21, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (IDLE_LIMIT - idleFor) / IDLE_WARN); ctx.stroke();
         }
         if(fainted){
-          ctx.font = "900 15px system-ui, sans-serif";
-          ctx.fillStyle = map.dark ? "#f6e8d2" : "#3a2c1c";
-          ctx.fillText("✚ " + Math.ceil(p.faintUntil - now), x, yTop - 34);
+          ctx.font = "600 12px system-ui, sans-serif";
+          ctx.fillStyle = mute;
+          ctx.fillText("✚ " + Math.ceil(p.faintUntil - now), x, cy - 44);
         }
       });
 
-      /* bottom danger line */
+      /* the scroll line: one thin red rule at the bottom of the shaft */
       if(game.phase === "playing"){
-        var grad = ctx.createLinearGradient(0, AH - 34, 0, AH);
-        grad.addColorStop(0, "rgba(216,76,51,0)");
-        grad.addColorStop(1, "rgba(216,76,51,.5)");
-        ctx.fillStyle = grad; ctx.fillRect(FIELD_X, AH - 34, WORLD_W, 34);
+        ctx.globalAlpha = 0.7;
+        ctx.fillStyle = danger; ctx.fillRect(FIELD_X, AH - 2, WORLD_W, 2);
+        ctx.globalAlpha = 1;
       }
       ctx.textAlign = "left";
     }
+
     function hostLoop(ts){
       if(!host) return;
       var dt = Math.min(0.05, (ts - hostLastTs) / 1000 || 0.016);
@@ -1718,10 +1672,10 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     }
     function statusChips(st){
       var chips = [];
-      if(st & ST.BURN) chips.push("🔥");
-      if(st & ST.DIZZY) chips.push("🌀");
-      if(st & ST.TRAP) chips.push("🕸");
-      if(st & ST.FAINT) chips.push("✚");
+      if(st & ST.BURN) chips.push("▲ burn");
+      if(st & ST.DIZZY) chips.push("◎ dizzy");
+      if(st & ST.TRAP) chips.push("✕ trapped");
+      if(st & ST.FAINT) chips.push("✚ faint");
       return chips.map(function(c){ return '<span class="status-chip">' + c + "</span>"; }).join("");
     }
     function paintController(){
@@ -1732,7 +1686,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       $("ctrl-height").textContent = ps.height + "m";
       var fill = $("ctrl-hp-fill");
       fill.style.width = clamp(ps.hp, 0, 100) + "%";
-      fill.style.background = ps.hp > 50 ? "#7dd069" : (ps.hp > 25 ? "#e0a039" : "#e05a41");
+      fill.style.background = ps.hp > 25 ? "#ffffff" : "#ffb3ab";
       $("ctrl-status").innerHTML = statusChips(ps.st);
       var playing = ctrl.phase === "playing";
       $("ctrl-play").classList.toggle("hidden", !(playing && ps.alive));
@@ -1748,12 +1702,12 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       var atk = $("btn-attack");
       atk.classList.toggle("inrange", !!ps.tgt && !ps.cd);
       atk.classList.toggle("holding", ps.grab === 1);
-      $("attack-label").textContent = ps.grab === 1 ? "✊" : "ATTACK";
+      $("attack-label").textContent = ps.grab === 1 ? "HOLD" : "ATTACK";
       $("attack-cool").style.width = (ps.cd ? clamp(ps.cd / ATTACK_CD * 100, 0, 100) : 0) + "%";
-      /* grabbed: the JUMP button itself becomes the message — pulsing fist */
+      /* grabbed: the JUMP button itself becomes the message */
       var jmp = $("btn-jump");
       jmp.classList.toggle("grabbed", ps.grab === 2);
-      $("jump-label").textContent = ps.grab === 2 ? "✊" : "JUMP";
+      $("jump-label").textContent = ps.grab === 2 ? "MASH" : "JUMP";
     }
     function ctrlOnMessage(msg){
       if(!ctrl || !msg) return;
@@ -1800,7 +1754,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         st.forEach(function(s, i){ if(s.id === ctrl.id){ mine = s; myRank = i + 1; } });
         var txt = "Finished";
         if(winner && mine){
-          txt = (winner.id === ctrl.id ? "👑 " : winner.name + " 👑 · ") +
+          txt = (winner.id === ctrl.id ? "★ " : winner.name + " ★ · ") +
                 "#" + myRank + " of " + st.length + " · " + mine.height + "m";
         }
         $("end-banner").textContent = txt;
@@ -1971,27 +1925,27 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     <style>
       /* state styles for the controller buttons + help (second block keeps
          the state language together) */
-      #btn-attack.inrange{ box-shadow:0 0 0 4px #f4c542, 0 0 26px 6px rgba(244,197,66,.75), var(--shadow); }
-      #btn-attack.holding{ background:#7d3c98; }
-      #btn-jump.grabbed{ animation:grabshake .28s infinite; background:#c0392b; }
+      #btn-attack.inrange{ outline:2px solid var(--ink); outline-offset:3px; }
+      #btn-attack.holding{ background:#555550; border-color:#555550; }
+      #btn-jump.grabbed{ animation:grabshake .28s infinite; background:var(--danger); color:#fff; border-color:var(--danger); }
       @keyframes grabshake{
-        0%{ transform:translateX(0) scale(1); }
-        25%{ transform:translateX(-5px) scale(1.05); }
-        50%{ transform:translateX(5px) scale(1.08); }
-        75%{ transform:translateX(-4px) scale(1.05); }
-        100%{ transform:translateX(0) scale(1); }
+        0%{ transform:translateX(0); }
+        25%{ transform:translateX(-4px); }
+        50%{ transform:translateX(4px); }
+        75%{ transform:translateX(-3px); }
+        100%{ transform:translateX(0); }
       }
       @media (prefers-reduced-motion: reduce){
-        #btn-jump.grabbed{ animation:none; outline:5px solid #f4c542; }
+        #btn-jump.grabbed{ animation:none; outline:3px solid var(--danger); outline-offset:2px; }
       }
       #help-btn{
         position:fixed; right:16px; bottom:16px; z-index:45;
-        width:52px; height:52px; border-radius:50%; font-size:26px; font-weight:900;
-        border:2px solid var(--accent); background:var(--panel); color:var(--accent);
-        box-shadow:var(--shadow); cursor:pointer;
+        width:44px; height:44px; border-radius:50%; font-size:18px; font-weight:500;
+        border:1px solid var(--line); background:var(--panel); color:var(--muted);
+        box-shadow:none; cursor:pointer;
       }
       #help-overlay{
-        position:fixed; inset:0; background:rgba(20,12,4,.55); z-index:60;
+        position:fixed; inset:0; background:rgba(10,10,10,.4); z-index:60;
         display:flex; align-items:center; justify-content:center; padding:16px;
       }
       #help-card{ max-width:560px; width:100%; max-height:88vh; overflow:auto; text-align:left; }
