@@ -269,7 +269,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
               <div class="big-code" id="lobby-code">····</div>
               <p class="join-url" id="join-url"></p>
               <div id="lobby-players" style="margin-top:12px;"><span class="muted">No players yet — be the first!</span></div>
-              <h3 style="font-size:16px; margin-top:8px;">Pick a tower</h3>
+              <h3 style="font-size:16px; margin-top:8px;">Pick a color scheme</h3>
               <div class="map-picker" id="map-picker"></div>
               <button class="btn green" id="btn-start" style="width:100%;" disabled>Start climbing</button>
               <p class="muted center" id="start-note" style="font-size:14px; margin:10px 0 0;">Waiting for players to join…</p>
@@ -558,40 +558,32 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       { name:"Slate",  css:"#6b7a8a" }
     ];
     /* Status bitmask shared with phones (pure state, drawn as icon chips). */
-    var ST = { BURN:1, DIZZY:2, TRAP:4, FAINT:8 };
+    var ST = { FAINT:8, FLY:16 };
 
+    /* The three "towers" are pure color schemes — Light, Dark, Disco.
+       Gameplay, physics and spring rates are identical on all three;
+       the pick is cosmetic only. (There are also no harmful hazards
+       anywhere: the tower holds plain ledges, spring ledges, and the
+       rare snow cone. The danger is the rising scroll, the fall, and
+       each other.) */
+    var SPRING_CHANCE = 0.30;
     var MAPS = {
-      classic: {
-        name:"Classic Tower", swatch:"#141412",
-        desc:"A balanced mix of everything the tower can throw at you.",
-        sky:"#ffffff", wall:"#ffffff", wallEdge:"#e8e6e1", plat:"#141412", platTop:"#141412", dark:false,
-        hazardBase:0.16, slippery:false,
-        weights:{ spring:44, fan:7, web:6, spore:7, fire:6, spike:7 }
+      light: {
+        name:"Light", swatch:"#141412",
+        desc:"Bright paper-white with black ink. The original look.",
+        sky:"#ffffff", wall:"#ffffff", wallEdge:"#e8e6e1", plat:"#141412", platTop:"#141412", dark:false
       },
-      lava: {
-        name:"Lava Tower", swatch:"#c23b2e",
-        desc:"More fire vents and launch fans. Watch the floor — and the air.",
-        sky:"#111110", wall:"#141414", wallEdge:"#2b2b28", plat:"#f2f2ef", platTop:"#f2f2ef", dark:true,
-        hazardBase:0.22, slippery:false,
-        weights:{ spring:34, fan:12, web:5, spore:5, fire:13, spike:7 }
+      dark: {
+        name:"Dark", swatch:"#f2f2ef",
+        desc:"Near-black with pale ink. The same climb, lights out.",
+        sky:"#111110", wall:"#141414", wallEdge:"#2b2b28", plat:"#f2f2ef", platTop:"#f2f2ef", dark:true
       },
-      frost: {
-        name:"Frost Tower", swatch:"#8aa8b8",
-        desc:"Slippery ledges with drift, and webs everywhere. Momentum is a hazard too.",
-        sky:"#f7f9fa", wall:"#ffffff", wallEdge:"#dee6ea", plat:"#2f3e46", platTop:"#2f3e46", dark:false,
-        hazardBase:0.20, slippery:true,
-        weights:{ spring:36, fan:6, web:12, spore:8, fire:3, spike:7 }
+      disco: {
+        name:"Disco", swatch:"#c86bd8",
+        desc:"The world fades through the spectrum. Your climber stays your color.",
+        sky:"#ffffff", wall:"#ffffff", wallEdge:"#e8e6e1", plat:"#141412", platTop:"#141412", dark:false, disco:true
       }
     };
-    function pickHazard(map, hf){
-      var p = map.hazardBase + hf * 0.18;
-      if(Math.random() > p) return null;
-      var w = map.weights, total = 0, k;
-      for(k in w) total += w[k];
-      var r = Math.random() * total;
-      for(k in w){ r -= w[k]; if(r <= 0) return k; }
-      return "spike";
-    }
 
     /* =====================================================================
        GAME STATE (host-authoritative)
@@ -600,14 +592,13 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
        ===================================================================== */
     function Game(code, mapKey){
       this.code = code;
-      this.mapKey = mapKey || "classic";
+      this.mapKey = mapKey || "light";
       this.map = MAPS[this.mapKey];
       this.phase = "lobby";           /* lobby | playing | ended */
       this.players = {}; this.order = [];
       this.now = 0; this.elapsed = 0;
       this.camY = 0; this.scroll = 0;
       this.platforms = []; this.genY = 0;
-      this.rocks = []; this.rockTimer = 4;
       this.popups = [];
       this.elimOrder = [];            /* player ids, in elimination order */
       this.startedCount = 0;
@@ -634,10 +625,10 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         grounded:false, coyote:0, jumpBuf:-9, groundPlat:null,
         facing: idx % 2 ? -1 : 1, steer:0,
         lastInputAt:0,
-        burnUntil:-9, dizzyUntil:-9, trapUntil:-9, trapPlat:null, faintUntil:-9,
+        faintUntil:-9, flyUntil:-9,
         attackReadyAt:0, attackHeld:false, attackDownAt:-9,
         grabId:null, grabEndsAt:0, grabbedBy:null,
-        elim:false, maxY:0, hurtCdUntil:-9, thrownCdUntil:-9,
+        elim:false, maxY:0,
         botSkill: skill || 0, botThink:0, botSteer:0, botReleaseAt:0,
         _psKey:null, _psAt:0
       };
@@ -648,11 +639,12 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     Game.prototype.resetMatch = function(){
       var self = this;
       this.now = 0; this.elapsed = 0; this.camY = -160; this.scroll = 0;
-      this.rocks = []; this.rockTimer = 4.5; this.popups = [];
+      this.popups = [];
       this.elimOrder = []; this.winnerId = null; this.events = [];
       this.platforms = [{ x:-20, y:0, w:WORLD_W + 40, hazard:null, base:true }];
       this.lastRowCenters = [WORLD_W / 2];
       this.genY = 130;
+      this.lastConeY = -1e9;
       this.rowGap = 130;   /* the base-to-first-row gap, inside [ROW_GAP_MIN, ROW_GAP_MAX] */
       this.genPlatforms(this.camY + VIEW_H + 320);
       var list = this.playerList();
@@ -662,10 +654,10 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         p.y = 16; p.vx = 0; p.vy = 0; p.hp = 100;
         p.grounded = true; p.coyote = 0; p.jumpBuf = -9; p.groundPlat = self.platforms[0];
         p.steer = 0; p.lastInputAt = 0;
-        p.burnUntil = -9; p.dizzyUntil = -9; p.trapUntil = -9; p.trapPlat = null; p.faintUntil = -9;
+        p.faintUntil = -9; p.flyUntil = -9;
         p.attackReadyAt = 0; p.attackHeld = false; p.attackDownAt = -9;
         p.grabId = null; p.grabEndsAt = 0; p.grabbedBy = null;
-        p.elim = false; p.maxY = 0; p.hurtCdUntil = -9; p.thrownCdUntil = -9;
+        p.elim = false; p.maxY = 0;
         p.botThink = 0; p.botSteer = 0; p.botReleaseAt = 0;
         p._psKey = null;
       });
@@ -674,7 +666,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     Game.prototype.genPlatforms = function(upTo){
       while(this.genY < upTo){
         var y = this.genY;
-        var hf = clamp((y - 500) / 6500, 0, 1);
         if(!this.lastRowCenters || !this.lastRowCenters.length) this.lastRowCenters = [WORLD_W / 2];
         /* Spacing is deliberate, derived from the physics constants.
            Vertical: this.rowGap is the distance from the row below and is
@@ -694,7 +685,17 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         var anchor = this.lastRowCenters[Math.floor(Math.random() * this.lastRowCenters.length)];
         var cx = clamp(anchor + rand(-reach, reach), w / 2 + 8, WORLD_W - w / 2 - 8);
         centers.push(cx);
-        this.platforms.push({ x:cx - w / 2, y:y, w:w, hazard:pickHazard(this.map, hf), dir: Math.random() < 0.5 ? -1 : 1, webUsed:false, sporeAlive:true });
+        var ledge = { x:cx - w / 2, y:y, w:w, hazard: Math.random() < SPRING_CHANCE ? "spring" : null, cone:false };
+        this.platforms.push(ledge);
+        /* Grape snow cone: RARE — clean ledges only, never within 800
+           units of the previous one, never more than two waiting on the
+           tower at once. It floats above its ledge; touching it morphs
+           the climber into a butterfly for 10 seconds (see updatePlayer). */
+        if(!ledge.hazard && y - this.lastConeY > 800){
+          var conesUp = 0;
+          for(var ci = 0; ci < this.platforms.length; ci++) if(this.platforms[ci].cone) conesUp++;
+          if(conesUp < 2 && Math.random() < 0.06){ ledge.cone = true; this.lastConeY = y; }
+        }
         /* Optional second ledge: only when it fits without crowding —
            its edges stay clear of the first ledge's, and it sits within a
            same-height jump of the first ledge or within reach of the row
@@ -713,7 +714,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
             }
             if(!okRoute) continue;
             centers.push(cx2);
-            this.platforms.push({ x:cx2 - w2 / 2, y:y, w:w2, hazard:pickHazard(this.map, hf), dir: Math.random() < 0.5 ? -1 : 1, webUsed:false, sporeAlive:true });
+            this.platforms.push({ x:cx2 - w2 / 2, y:y, w:w2, hazard: Math.random() < SPRING_CHANCE ? "spring" : null, cone:false });
             break;
           }
         }
@@ -791,20 +792,12 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       }
       if(victim.grabId) this.endGrab(victim, false);
     };
-    /* A status effect landing on the grabber breaks the grab at once. */
-    Game.prototype.statusHit = function(p){
-      if(p.grabId) this.endGrab(p, false);
-    };
-
     Game.prototype.damage = function(p, amt, cause){
       if(p.elim || p.faintUntil > this.now) return;
-      if(this.now < p.hurtCdUntil && cause === "spike") return;
       p.hp -= amt;
-      if(cause === "rock") this.statusHit(p);
       if(p.hp <= 0){
         p.hp = 0;
         p.faintUntil = this.now + FAINT_S;
-        p.burnUntil = -9;                 /* fainting puts the fire out */
         this.breakGrabOf(p);
         this.events.push({ kind:"faint", a:p.id });
         this.popups.push({ x:p.x, y:p.y + 62, t:0, kind:"faint", color:p.color });
@@ -841,10 +834,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     };
     Game.prototype.statusMask = function(p){
       var m = 0, now = this.now;
-      if(p.burnUntil > now) m |= ST.BURN;
-      if(p.dizzyUntil > now) m |= ST.DIZZY;
-      if(p.trapUntil > now) m |= ST.TRAP;
       if(p.faintUntil > now) m |= ST.FAINT;
+      if(p.flyUntil > now) m |= ST.FLY;
       return m;
     };
 
@@ -862,7 +853,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         this.popups[i].t += dt;
         if(this.popups[i].t > 0.9) this.popups.splice(i, 1);
       }
-      this.updateRocks(dt);
       var list = this.playerList();
       for(var j = 0; j < list.length; j++) this.updatePlayer(list[j], dt);
       /* win check: last climber standing. A solo run ends when the one
@@ -884,48 +874,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       this.events.push({ kind:"win", a:this.winnerId });
       this.scoreDirty = true;
     };
-    Game.prototype.updateRocks = function(dt){
-      var now = this.now;
-      this.rockTimer -= dt;
-      var interval = clamp(8.5 - this.elapsed * 0.04, 3.8, 8.5);
-      if(this.rockTimer <= 0){
-        this.rockTimer = interval * rand(0.7, 1.3);
-        var alive = this.aliveList();
-        if(alive.length){
-          var victim = alive[Math.floor(Math.random() * alive.length)];
-          this.rocks.push({ x: clamp(victim.x + rand(-70, 70), 24, WORLD_W - 24), y: this.camY + VIEW_H + 60, vy: 0, warn: 0.85, state: "warn" });
-        }
-      }
-      for(var i = this.rocks.length - 1; i >= 0; i--){
-        var r = this.rocks[i];
-        if(r.state === "warn"){
-          r.warn -= dt;
-          if(r.warn <= 0) r.state = "fall";
-          continue;
-        }
-        r.vy += 2100 * dt;
-        r.y -= r.vy * dt;
-        var hit = false;
-        var list = this.playerList();
-        for(var j = 0; j < list.length; j++){
-          var p = list[j];
-          if(p.elim) continue;
-          var dx = p.x - r.x, dy = (p.y + 22) - r.y;
-          if(dx * dx + dy * dy < 34 * 34){
-            this.damage(p, 16, "rock");
-            if(!(p.faintUntil > now)){ p.vy = Math.min(p.vy, -160); p.vx += (dx >= 0 ? 130 : -130); }
-            hit = true; break;
-          }
-        }
-        if(!hit){
-          for(var k = 0; k < this.platforms.length; k++){
-            var pl = this.platforms[k];
-            if(Math.abs(r.x - (pl.x + pl.w / 2)) < pl.w / 2 + 8 && r.y <= pl.y + 14 && r.y > pl.y - 30){ hit = true; break; }
-          }
-        }
-        if(hit || r.y < this.camY - 80) this.rocks.splice(i, 1);
-      }
-    };
     Game.prototype.botControl = function(p, dt){
       var now = this.now;
       /* a bot holding a victim lets go on its own schedule */
@@ -942,7 +890,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         var dy = pl.y - p.y;
         if(dy < 6 || dy > 185) continue;
         var cx = pl.x + pl.w / 2;
-        var score = Math.abs(cx - p.x) + dy * 0.35 + (pl.hazard === "spike" || pl.hazard === "fire" ? 130 : 0);
+        var score = Math.abs(cx - p.x) + dy * 0.35;
         if(score < bestScore){ bestScore = score; best = pl; }
       }
       if(!best && p.vy < 0){
@@ -989,16 +937,13 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       if(p.isBot && this.phase === "playing") this.botControl(p, dt);
 
       var fainted = p.faintUntil > now;
-      var trapped = p.trapUntil > now;
       var grabbed = !!p.grabbedBy;
-      var incapacitated = fainted || trapped || grabbed;
+      var incapacitated = fainted || grabbed;
+      var flying = p.flyUntil > now && !incapacitated;
 
-      /* ----- health: fire DoT, then regen (blocked while burning).
-         Regen runs from 0 during a faint, so a fainter wakes near 25 hp. ----- */
-      if(p.burnUntil > now){
-        p.hp -= 5 * dt;
-        if(p.hp <= 0){ this.damage(p, 0.001, "fire"); }
-      } else if(p.hp < 100){
+      /* ----- health regen. Regen runs from 0 during a faint, so a
+         fainter wakes near 25 hp. ----- */
+      if(p.hp < 100){
         p.hp = Math.min(100, p.hp + REGEN * dt);
       }
 
@@ -1032,103 +977,79 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
 
       /* ----- movement ----- */
       var steer = clamp(p.steer || 0, -1, 1);
-      if(p.dizzyUntil > now) steer = clamp(-steer + Math.sin(now * 9 + p.colorIdx * 2) * 0.35, -1, 1);
       if(incapacitated) steer = 0;
       if(Math.abs(steer) > 0.05) p.facing = steer > 0 ? 1 : -1;
       var speedMul = p.grabId ? 0.45 : 1;         /* hands full: slower */
       var targetVx = steer * MOVE_SPEED * speedMul;
-      var rate = this.map.slippery ? (steer !== 0 ? 620 : 260) : 2600;
+      var rate = 2600;
       if(p.vx < targetVx) p.vx = Math.min(targetVx, p.vx + rate * dt);
       else p.vx = Math.max(targetVx, p.vx - rate * dt);
-      if(!p.grounded && this.map.slippery) p.vx *= (1 - 0.12 * dt);
 
-      if(trapped && p.trapPlat){
-        p.x = clamp(p.x, p.trapPlat.x + 14, p.trapPlat.x + p.trapPlat.w - 14);
-        p.y = p.trapPlat.y + 16; p.vx = 0; p.vy = 0; p.grounded = true;
-      } else {
-        var wasGrounded = p.grounded;
-        if(wasGrounded) p.coyote = COYOTE; else p.coyote -= dt;
-        /* jump: buffered, coyote-forgiven, never while fainted/trapped/holding */
-        if(!incapacitated && !p.grabId && now - p.jumpBuf <= JUMP_BUF && p.coyote > 0){
-          p.vy = JUMP_V; p.grounded = false; p.groundPlat = null; p.coyote = 0; p.jumpBuf = -9;
-        }
-        p.vy -= GRAV * dt;
-        if(p.vy < -1250) p.vy = -1250;
-        var prevFeet = p.y - 16;
-        p.x += p.vx * dt;
-        p.y += p.vy * dt;
-        if(p.x < 18){ p.x = 18; p.vx = Math.max(0, p.vx); }
-        if(p.x > WORLD_W - 18){ p.x = WORLD_W - 18; p.vx = Math.min(0, p.vx); }
-        p.grounded = false;
-        if(p.vy <= 0){
-          var feet = p.y - 16;
-          for(var i = 0; i < this.platforms.length; i++){
-            var pl = this.platforms[i];
-            if(prevFeet >= pl.y - 1 && feet <= pl.y && p.x > pl.x - 12 && p.x < pl.x + pl.w + 12){
-              this.landOn(p, pl);
-              break;
-            }
+      var wasGrounded = p.grounded;
+      if(wasGrounded) p.coyote = COYOTE; else p.coyote -= dt;
+      /* Butterfly flight: JUMP flaps — a fresh upward beat that needs
+         no coyote time and works with full hands, so a butterfly can
+         push, grab and even carry a victim while flying. Gravity is a
+         whisper and the fall is capped, so rhythmic taps climb. */
+      if(flying && now - p.jumpBuf <= JUMP_BUF){
+        p.vy = 560; p.grounded = false; p.groundPlat = null; p.coyote = 0; p.jumpBuf = -9;
+      }
+      /* jump: buffered, coyote-forgiven, never while fainted/holding */
+      if(!incapacitated && !p.grabId && now - p.jumpBuf <= JUMP_BUF && p.coyote > 0){
+        p.vy = JUMP_V; p.grounded = false; p.groundPlat = null; p.coyote = 0; p.jumpBuf = -9;
+      }
+      if(flying && p.isBot && p.vy < 140) p.vy = 540;   /* bots ride the morph up */
+      p.vy -= GRAV * (flying ? 0.3 : 1) * dt;
+      var fallCap = flying ? -170 : -1250;
+      if(p.vy < fallCap) p.vy = fallCap;
+      var prevFeet = p.y - 16;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      if(p.x < 18){ p.x = 18; p.vx = Math.max(0, p.vx); }
+      if(p.x > WORLD_W - 18){ p.x = WORLD_W - 18; p.vx = Math.min(0, p.vx); }
+      p.grounded = false;
+      if(p.vy <= 0){
+        var feet = p.y - 16;
+        for(var i = 0; i < this.platforms.length; i++){
+          var pl = this.platforms[i];
+          if(prevFeet >= pl.y - 1 && feet <= pl.y && p.x > pl.x - 12 && p.x < pl.x + pl.w + 12){
+            this.landOn(p, pl);
+            break;
           }
         }
-        if(p.grounded && p.groundPlat){
-          var gp = p.groundPlat;
-          if(p.x < gp.x - 14 || p.x > gp.x + gp.w + 14 || Math.abs(p.y - 16 - gp.y) > 2){
-            p.grounded = false; p.groundPlat = null;
-          } else this.standOn(p, gp);
+      }
+      if(p.grounded && p.groundPlat){
+        var gp = p.groundPlat;
+        if(p.x < gp.x - 14 || p.x > gp.x + gp.w + 14 || Math.abs(p.y - 16 - gp.y) > 2){
+          p.grounded = false; p.groundPlat = null;
+        }
+      }
+      /* Grape snow cone pickup: touch one and morph — 10s of butterfly.
+         Touching another mid-flight refreshes the 10 seconds. */
+      if(!incapacitated){
+        for(var ci2 = 0; ci2 < this.platforms.length; ci2++){
+          var cpl = this.platforms[ci2];
+          if(!cpl.cone) continue;
+          var cdx = p.x - (cpl.x + cpl.w / 2), cdy = p.y - (cpl.y + 58);
+          if(cdx * cdx + cdy * cdy < 34 * 34){
+            cpl.cone = false;
+            p.flyUntil = now + 10;
+            this.popups.push({ x:p.x, y:p.y + 62, t:0, kind:"cone", color:"#8b46c7" });
+            this.events.push({ kind:"cone", a:p.id });
+            break;
+          }
         }
       }
       if(p.y > p.maxY) p.maxY = p.y;
       this.checkElimination(p);
     };
     Game.prototype.landOn = function(p, pl){
-      var now = this.now;
       p.y = pl.y + 16; p.grounded = true; p.groundPlat = pl;
       if(pl.hazard === "spring"){
         p.vy = 1200; p.grounded = false; p.groundPlat = null;
         return;
       }
       p.vy = 0;
-      if(pl.hazard === "spike"){
-        if(now >= p.hurtCdUntil){
-          this.damage(p, 14, "spike");
-          p.hurtCdUntil = now + 1.2;
-          p.vy = 300; p.grounded = false; p.groundPlat = null;
-          this.popups.push({ x:p.x, y:p.y + 52, t:0, kind:"spike", color:p.color });
-        }
-      } else if(pl.hazard === "web" && !pl.webUsed){
-        pl.webUsed = true;
-        p.trapUntil = now + 2.5; p.trapPlat = pl;
-        this.statusHit(p);
-        this.popups.push({ x:p.x, y:p.y + 52, t:0, kind:"trap", color:p.color });
-      }
-    };
-    Game.prototype.standOn = function(p, pl){
-      var now = this.now;
-      if(pl.hazard === "fire"){
-        var fx = pl.x + pl.w / 2;
-        if(Math.abs(p.x - fx) < 34 && !(p.faintUntil > now)){
-          if(!(p.burnUntil > now)) this.statusHit(p);   /* ignition breaks a grab */
-          p.burnUntil = Math.max(p.burnUntil, now + 4);
-        }
-      } else if(pl.hazard === "spore" && pl.sporeAlive){
-        var sx = pl.x + pl.w / 2;
-        if(Math.abs(p.x - sx) < 32 && !(p.faintUntil > now)){
-          pl.sporeAlive = false;
-          p.dizzyUntil = now + 4;
-          this.statusHit(p);
-          this.popups.push({ x:p.x, y:p.y + 56, t:0, kind:"dizzy", color:p.color });
-        }
-      } else if(pl.hazard === "fan"){
-        if(now >= p.thrownCdUntil && !(p.faintUntil > now)){
-          var cx = pl.x + pl.w / 2;
-          if(Math.abs(p.x - cx) < pl.w / 2){
-            p.thrownCdUntil = now + 1.1;
-            p.vx = pl.dir * 780; p.vy = 360; p.grounded = false; p.groundPlat = null;
-            this.statusHit(p);
-            this.popups.push({ x:p.x, y:p.y + 52, t:0, kind:"thrown", color:p.color });
-          }
-        }
-      }
     };
     Game.prototype.checkElimination = function(p){
       if(!p.elim && p.y + 10 < this.camY) this.eliminate(p, "fell");
@@ -1205,7 +1126,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       evs.forEach(function(ev){
         if(ev.kind === "win"){
           endMatch(game);
-        } else if(ev.kind === "elim" || ev.kind === "faint" || ev.kind === "grab" || ev.kind === "grabEnd"){
+        } else if(ev.kind === "elim" || ev.kind === "faint" || ev.kind === "grab" || ev.kind === "grabEnd" || ev.kind === "cone"){
           var p = game.players[ev.a];
           if(p) sendPState(game, p, true);
           if(ev.b){ var q = game.players[ev.b]; if(q) sendPState(game, q, true); }
@@ -1382,8 +1303,9 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     }
 
     /* ---------------- host drawing — minimal: flat ink on paper ----------------
-       One ink color per tower, hairlines instead of textures. Hazards are
-       single small glyphs above each ledge bar; climbers are the fuzzy
+       One ink color per tower, hairlines instead of textures. Springs are
+       three stacked triangles above the ledge bar and the rare snow cone
+       floats in a soft golden halo; climbers are the fuzzy
        arachnid character from Ryan's sketch, one flat player color each. */
     function drawGame(game, ts){
       var cv = $("game-canvas");
@@ -1393,77 +1315,76 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       var ink = map.plat;
       var mute = map.dark ? "#9b9b96" : "#8b8b86";
       var faint = map.dark ? "#2b2b28" : "#e8e6e1";
+      var sky = map.sky, wallEdge = map.wallEdge;
       var danger = "#c23b2e";
-      var flame = "#d97a2b";
+      /* Disco: the world crossfades slowly through the full ROYGBIV
+         spectrum in order — red, orange, yellow, green, blue, indigo,
+         violet, and back to red. The hue drifts at a steady 6°/s (one
+         full pass ≈ 60s) with no jumps anywhere: a continuous HSL
+         sweep is a soft crossfade by construction. The sky wears the
+         spectrum color as a clear tint; platforms wear the deep
+         complementary hue so ledges always read against it. The hue
+         runs off the frame clock, so it cycles in the lobby too.
+         Player colors and the cone's gold never cycle. */
+      if(map.disco){
+        var hue = (ts / 1000 * 6) % 360;
+        sky = "hsl(" + hue + ",80%,78%)";
+        wallEdge = "hsl(" + hue + ",55%,60%)";
+        ink = "hsl(" + ((hue + 180) % 360) + ",70%,25%)";
+        mute = "hsl(" + hue + ",20%,38%)";
+        faint = "hsl(" + hue + ",35%,64%)";
+      }
       function sx(x){ return FIELD_X + x; }
       function sy(y){ return AH - (y - camY); }
       /* flat ground + two hairlines for the tower shaft */
-      ctx.fillStyle = map.sky; ctx.fillRect(0, 0, AW, AH);
-      ctx.strokeStyle = map.wallEdge; ctx.lineWidth = 1;
+      ctx.fillStyle = sky; ctx.fillRect(0, 0, AW, AH);
+      ctx.strokeStyle = wallEdge; ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(FIELD_X + .5, 0); ctx.lineTo(FIELD_X + .5, AH);
       ctx.moveTo(FIELD_X + WORLD_W + .5, 0); ctx.lineTo(FIELD_X + WORLD_W + .5, AH);
       ctx.stroke();
 
-      /* platforms: a 3px bar; hazards: one small glyph above it */
+      /* platforms: a 3px bar. Spring ledges wear three stacked triangles;
+         a snow cone floats above its ledge inside a soft golden halo. */
       game.platforms.forEach(function(pl){
         var yTop = sy(pl.y);
         if(yTop < -30 || yTop > AH + 40) return;
         var x0 = sx(pl.x);
         var cx = x0 + pl.w / 2;
-        ctx.fillStyle = pl.hazard === "spike" ? danger : ink;
+        ctx.fillStyle = ink;
         ctx.fillRect(x0, yTop, pl.w, 3);
         if(pl.hazard === "spring"){
+          /* jump pad: three minimalist triangles stacked point-up */
           ctx.strokeStyle = ink; ctx.lineWidth = 1.5;
-          ctx.beginPath();
-          ctx.moveTo(cx - 7, yTop - 4); ctx.lineTo(cx, yTop - 11); ctx.lineTo(cx + 7, yTop - 4);
-          ctx.stroke();
-        } else if(pl.hazard === "spike"){
-          ctx.fillStyle = danger;
-          for(var sxi = x0 + 10; sxi < x0 + pl.w - 6; sxi += 18){
-            ctx.beginPath(); ctx.moveTo(sxi, yTop); ctx.lineTo(sxi + 4, yTop - 7); ctx.lineTo(sxi + 8, yTop); ctx.closePath(); ctx.fill();
-          }
-        } else if(pl.hazard === "web"){
-          ctx.strokeStyle = pl.webUsed ? faint : mute; ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.moveTo(cx - 12, yTop - 3); ctx.lineTo(cx + 12, yTop - 13);
-          ctx.moveTo(cx - 12, yTop - 13); ctx.lineTo(cx + 12, yTop - 3);
-          ctx.stroke();
-        } else if(pl.hazard === "fire"){
-          ctx.fillStyle = ink; ctx.fillRect(cx - 10, yTop - 3, 20, 2);
-          ctx.fillStyle = flame;
-          ctx.beginPath(); ctx.moveTo(cx - 5, yTop - 4); ctx.lineTo(cx, yTop - 15); ctx.lineTo(cx + 5, yTop - 4); ctx.closePath(); ctx.fill();
-        } else if(pl.hazard === "spore" && pl.sporeAlive){
-          ctx.strokeStyle = ink; ctx.lineWidth = 1.5;
-          ctx.beginPath(); ctx.arc(cx, yTop - 10, 5, 0, Math.PI * 2); ctx.stroke();
-          ctx.fillStyle = ink;
-          ctx.beginPath(); ctx.arc(cx, yTop - 10, 1.5, 0, Math.PI * 2); ctx.fill();
-        } else if(pl.hazard === "fan"){
-          ctx.strokeStyle = ink; ctx.lineWidth = 1.5;
-          ctx.beginPath(); ctx.arc(cx, yTop - 10, 5, 0, Math.PI * 2); ctx.stroke();
-          ctx.fillStyle = ink;
-          ctx.beginPath(); ctx.arc(cx, yTop - 10, 1.5, 0, Math.PI * 2); ctx.fill();
-          ctx.strokeStyle = mute; ctx.lineWidth = 1;
-          for(var fi = 0; fi < 2; fi++){
-            var fx0 = cx + pl.dir * (12 + fi * 8);
-            ctx.beginPath(); ctx.moveTo(fx0, yTop - 10); ctx.lineTo(fx0 + pl.dir * 6, yTop - 10); ctx.stroke();
+          for(var ti = 0; ti < 3; ti++){
+            var ty = yTop - 3 - ti * 6.5, tw = 13 - ti * 2.5;
+            ctx.beginPath();
+            ctx.moveTo(cx - tw / 2, ty); ctx.lineTo(cx, ty - 6.5); ctx.lineTo(cx + tw / 2, ty);
+            ctx.stroke();
           }
         }
-      });
-
-      /* falling rocks: an outline marker while warned, a plain dot falling */
-      game.rocks.forEach(function(r){
-        var rx = sx(r.x);
-        if(r.state === "warn"){
-          ctx.strokeStyle = danger; ctx.lineWidth = 1.5;
-          ctx.beginPath(); ctx.arc(rx, 22, 8, 0, Math.PI * 2); ctx.stroke();
-          ctx.fillStyle = danger;
-          ctx.beginPath(); ctx.arc(rx, 22, 2, 0, Math.PI * 2); ctx.fill();
-          return;
+        /* Grape snow cone: the rare power-up, wrapped in a soft pulsing
+           golden halo — a feathered radial disc that swells and fades
+           like a spotlight shining on it, never a hard ring line. */
+        if(pl.cone){
+          var coneY = yTop - 58 + Math.sin(now * 2 + pl.y * 0.05) * 3;
+          var pulse = 0.5 + 0.5 * Math.sin(now * 2.4 + pl.y * 0.05);
+          var haloR = 30 + pulse * 16;
+          var grad = ctx.createRadialGradient(cx, coneY, 2, cx, coneY, haloR);
+          grad.addColorStop(0, "rgba(238,196,90," + (0.42 - pulse * 0.14).toFixed(3) + ")");
+          grad.addColorStop(0.55, "rgba(238,196,90," + (0.16 - pulse * 0.05).toFixed(3) + ")");
+          grad.addColorStop(1, "rgba(238,196,90,0)");
+          ctx.fillStyle = grad;
+          ctx.beginPath(); ctx.arc(cx, coneY, haloR, 0, Math.PI * 2); ctx.fill();
+          /* paper cone, grape ice dome of three bumps */
+          ctx.fillStyle = "#efe6d0";
+          ctx.strokeStyle = ink; ctx.lineWidth = 1.2;
+          ctx.beginPath(); ctx.moveTo(cx - 7, coneY + 2); ctx.lineTo(cx + 7, coneY + 2); ctx.lineTo(cx, coneY + 15); ctx.closePath(); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = "#8b46c7";
+          ctx.beginPath(); ctx.arc(cx - 5.5, coneY + 1, 4.6, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.arc(cx + 5.5, coneY + 1, 4.6, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.arc(cx, coneY - 3.5, 5.4, 0, Math.PI * 2); ctx.fill();
         }
-        var ry = sy(r.y);
-        ctx.fillStyle = mute;
-        ctx.beginPath(); ctx.arc(rx, ry, 10, 0, Math.PI * 2); ctx.fill();
       });
 
       /* target markers: one thin ring on whoever each climber would hit */
@@ -1485,7 +1406,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         ctx.font = "600 16px system-ui, sans-serif"; ctx.textAlign = "center";
         ctx.fillStyle = pp.color;
         var glyph = pp.kind === "push" ? "→" : pp.kind === "toss" ? "↗" : pp.kind === "faint" ? "✚" :
-                    pp.kind === "spike" ? "✸" : pp.kind === "trap" ? "✕" : pp.kind === "dizzy" ? "◎" : "»";
+                    pp.kind === "cone" ? "⋈" : "»";
         ctx.fillText(glyph, px, py);
         ctx.globalAlpha = 1;
       });
@@ -1495,15 +1416,17 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
          round spider body, two arms with cartoon hands (they reach when
          grabbing), and four thin legs ending in ball feet: scuttling on a
          ledge, dangling in the air. State lives in the face: X eyes when
-         fainted, wide eyes when grabbed, orbiting pupils when dizzy. */
+         fainted, wide eyes when grabbed. A butterfly morph swaps the legs
+         for flapping wings and a slim body — the arms and hands stay, so
+         pushes and grabs still read while flying. */
       var drawOrder = game.playerList().slice().sort(function(a, b){ return (a.grabbedBy ? 1 : 0) - (b.grabbedBy ? 1 : 0); });
       drawOrder.forEach(function(p){
         if(p.elim) return;
         var x = sx(p.x), yFeet = sy(p.y - 16);
         var cy = yFeet - 15;                 /* body centre */
-        var fainted = p.faintUntil > now, trapped = p.trapUntil > now;
-        var burning = p.burnUntil > now;
-        var grabbed = !!p.grabbedBy, dizzy = p.dizzyUntil > now;
+        var fainted = p.faintUntil > now;
+        var grabbed = !!p.grabbedBy;
+        var flying = p.flyUntil > now;
         var inkFace = "rgba(20,20,18,.85)";
         /* grab tether */
         var victim = p.grabId ? game.players[p.grabId] : null;
@@ -1524,10 +1447,31 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         var bodyY = by + 3, headY = by - 13;
         var hx = x + clamp(p.vx * 0.006, -2, 2);   /* head leans into motion */
 
-        /* legs: four thin lines ending in ball feet */
+        /* butterfly wings: two pairs in the player color, flapping fast,
+           drawn behind everything else — the arms/hands below stay put */
+        if(flying){
+          var flap = Math.sin(now * 26 + p.colorIdx * 2) * 0.45;
+          ctx.save();
+          if(!fainted) ctx.globalAlpha = 0.85;
+          [-1, 1].forEach(function(ws){
+            ctx.save();
+            ctx.translate(x, by);
+            ctx.rotate(ws * (0.5 + flap * 0.4));
+            ctx.beginPath(); ctx.ellipse(ws * 13, -3, 12.5, 6.5, ws * -0.5, 0, Math.PI * 2); ctx.fill();
+            ctx.restore();
+            ctx.save();
+            ctx.translate(x, by);
+            ctx.rotate(ws * (0.9 - flap * 0.35));
+            ctx.beginPath(); ctx.ellipse(ws * 10, 5, 9, 5, ws * 0.5, 0, Math.PI * 2); ctx.fill();
+            ctx.restore();
+          });
+          ctx.restore();
+        }
+
+        /* legs: four thin lines ending in ball feet (none as a butterfly) */
         var legAx = [-6, -2.2, 2.2, 6];
         ctx.lineWidth = 2;
-        for(var li = 0; li < 4; li++){
+        for(var li = 0; li < (flying ? 0 : 4); li++){
           var axp = legAx[li], lfx, lfy;
           if(fainted){ lfx = axp * 2.5; lfy = 15; }
           else if(grabbed){
@@ -1552,7 +1496,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
            Poses follow the hands' job: reaching at a held victim, raised
            while a grab charges, flailing while grabbed, limp when faint. */
         function drawArm(side){
-          var shx = x + side * 7, shy = bodyY - 2;
+          var shx = x + side * (flying ? 5 : 7), shy = bodyY - 2;
           var hxp, hyp;
           if(victim){
             var tvx = sx(victim.x), tvy = sy(victim.y - 16) - 15;
@@ -1583,9 +1527,14 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         }
         drawArm(-1); drawArm(1);
 
-        /* body: two stacked rounds — narrow top, round abdomen */
-        ctx.beginPath(); ctx.ellipse(x, bodyY + 3, 9, 8, 0, 0, Math.PI * 2); ctx.fill();
-        ctx.beginPath(); ctx.ellipse(x, bodyY - 3, 6.2, 6, 0, 0, Math.PI * 2); ctx.fill();
+        /* body: two stacked rounds — narrow top, round abdomen.
+           As a butterfly: one slim body for the wings to carry. */
+        if(flying){
+          ctx.beginPath(); ctx.ellipse(x, bodyY + 1, 5, 10.5, 0, 0, Math.PI * 2); ctx.fill();
+        } else {
+          ctx.beginPath(); ctx.ellipse(x, bodyY + 3, 9, 8, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.ellipse(x, bodyY - 3, 6.2, 6, 0, 0, Math.PI * 2); ctx.fill();
+        }
 
         /* fuzzy head: scallop bumps around a filled centre, slowly turning */
         var fluffA = now * 0.6 + p.colorIdx * 1.3;
@@ -1594,6 +1543,16 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
           ctx.beginPath(); ctx.arc(hx + Math.cos(fa) * 8.4, headY + Math.sin(fa) * 8.4, 3.3, 0, Math.PI * 2); ctx.fill();
         }
         ctx.beginPath(); ctx.arc(hx, headY, 9.6, 0, Math.PI * 2); ctx.fill();
+        if(flying){
+          /* antennae: two thin curves with ball tips */
+          ctx.lineWidth = 1.6;
+          [-1, 1].forEach(function(as){
+            var ax2 = hx + as * 9.5, ay2 = headY - 12.5;
+            ctx.beginPath(); ctx.moveTo(hx + as * 3.5, headY - 7.5);
+            ctx.quadraticCurveTo(hx + as * 7, headY - 11, ax2, ay2); ctx.stroke();
+            ctx.beginPath(); ctx.arc(ax2, ay2, 2.2, 0, Math.PI * 2); ctx.fill();
+          });
+        }
 
         /* face: big round eyes with pupils and a small O mouth */
         var eyeY = headY - 1, eyeDx = 4.2;
@@ -1610,7 +1569,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         } else {
           var eyeR = grabbed ? 3.9 : 3.3;
           var pupX = p.facing * 1.0, pupY = p.grounded ? 0.2 : (p.vy < 0 ? 0.8 : -0.6);
-          if(dizzy){ pupX = Math.cos(now * 7 + p.colorIdx) * 1.7; pupY = Math.sin(now * 7 + p.colorIdx) * 1.7; }
           [-1, 1].forEach(function(s){
             var ex = hx + s * eyeDx;
             ctx.fillStyle = "#fff";
@@ -1622,15 +1580,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
           ctx.strokeStyle = inkFace; ctx.lineWidth = 1.3;
           ctx.beginPath(); ctx.arc(hx, headY + 4.4, grabbed ? 2.6 : 1.9, 0, Math.PI * 2); ctx.stroke();
         }
-        if(trapped){
-          ctx.strokeStyle = "#fff"; ctx.lineWidth = 2;
-          ctx.beginPath(); ctx.moveTo(x - 11, bodyY + 1); ctx.lineTo(x + 11, bodyY + 1); ctx.stroke();
-        }
         ctx.restore();
-        if(burning){
-          ctx.fillStyle = flame;
-          ctx.beginPath(); ctx.moveTo(x + 10, headY - 7); ctx.lineTo(x + 15, headY - 17); ctx.lineTo(x + 19, headY - 6); ctx.closePath(); ctx.fill();
-        }
         /* name + health: small type, one thin bar in the player's color */
         ctx.font = "500 12px system-ui, sans-serif"; ctx.textAlign = "center";
         ctx.fillStyle = mute;
@@ -1641,7 +1591,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         ctx.fillRect(x - 16, cy - 34, 32 * clamp(p.hp, 0, 100) / 100, 3);
         /* idle countdown: a number and a thin shrinking ring — state only */
         var idleFor = now - p.lastInputAt;
-        if(game.phase === "playing" && !fainted && !trapped && !p.grabbedBy && idleFor >= IDLE_LIMIT - IDLE_WARN){
+        if(game.phase === "playing" && !fainted && !p.grabbedBy && idleFor >= IDLE_LIMIT - IDLE_WARN){
           var left = Math.ceil(IDLE_LIMIT - idleFor);
           ctx.font = "600 14px system-ui, sans-serif";
           ctx.fillStyle = danger;
@@ -1653,6 +1603,10 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
           ctx.font = "600 12px system-ui, sans-serif";
           ctx.fillStyle = mute;
           ctx.fillText("✚ " + Math.ceil(p.faintUntil - now), x, cy - 48);
+        } else if(flying){
+          ctx.font = "600 12px system-ui, sans-serif";
+          ctx.fillStyle = "#c79a2e";
+          ctx.fillText("≋ " + Math.ceil(p.flyUntil - now), x, cy - 48);
         }
       });
 
@@ -1683,7 +1637,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       teardownHost(); teardownController();
       var code = makeCode();
       hostId = uid();
-      host = new Game(code, "classic");
+      host = new Game(code, "light");
       host.demo = !!withBots;
       host.resetMatch();
       hostBus = makeBus(code, hostId, { catchUpJoins:true });
@@ -1742,7 +1696,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       return {
         code:code, name:name, id:uid(), bus:null,
         color:"#888", colorName:"", welcomed:false, refused:false, joinTries:0, joinTimer:null, connError:null,
-        phase:"lobby", mapKey:"classic",
+        phase:"lobby", mapKey:"light",
         pstate:{ hp:100, rank:0, count:0, height:0, st:0, grab:0, tgt:0, alive:1, cd:0 },
         steerMode: tiltState === "denied" || tiltState === "none" ? "dpad" : "tilt",
         leftHeld:false, rightHeld:false,
@@ -1784,10 +1738,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     }
     function statusChips(st){
       var chips = [];
-      if(st & ST.BURN) chips.push("▲ burn");
-      if(st & ST.DIZZY) chips.push("◎ dizzy");
-      if(st & ST.TRAP) chips.push("✕ trapped");
       if(st & ST.FAINT) chips.push("✚ faint");
+      if(st & ST.FLY) chips.push("≋ butterfly");
       return chips.map(function(c){ return '<span class="status-chip">' + c + "</span>"; }).join("");
     }
     function paintController(){
@@ -2087,31 +2039,32 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
           <li><b>ATTACK — hold:</b> grab that climber instead. While grabbed they can't
           steer or jump, and you can't jump and steer slower with full hands. Max hold
           is 2 seconds; let go (or time out) and they're <b>tossed</b> the way you're
-          facing. The grabbed player mashes <b>JUMP</b> to break free faster. Getting
-          burned, spun, webbed, launched or rocked breaks your grip instantly.</li>
+          facing. The grabbed player mashes <b>JUMP</b> to break free faster.</li>
           <li>Push and grab share one cooldown (~1.5s). Fainted climbers can't be
           pushed or grabbed.</li>
         </ul>
         <h3>Health</h3>
-        <p>100 HP. Hazards deal damage; health regens at 5% per second — except while
-        you're on fire. At 0 HP you <b>faint for 5 seconds</b>: no control, but regen
-        keeps running, so you wake near 25 HP if the scroll hasn't taken you.
+        <p>100 HP, and it regens at 5% per second. At 0 HP you <b>faint for 5
+        seconds</b>: no control, but regen keeps running, so you wake near 25 HP
+        if the scroll hasn't taken you.
         Stand still for <b>7 seconds</b> and you're left behind — a countdown appears
         over your climber when 5 seconds remain.</p>
         <h3>On the tower</h3>
         <ul>
-          <li><b>Spring ledges</b> bounce you high.</li>
-          <li><b>Fans</b> launch you sideways, hard.</li>
-          <li><b>Sticky webs</b> hold you ~2.5s while the screen rises.</li>
-          <li><b>Dizzy spores</b> reverse and wobble your steering for ~4s.</li>
-          <li><b>Fire braziers</b> light you up: ~5 HP/s for ~4s, and no regen while lit.</li>
-          <li><b>Spiked ledges</b> damage you when you land on them.</li>
-          <li><b>Falling rocks</b> — a shadow appears first. Move.</li>
+          <li><b>Spring ledges</b> (three stacked triangles) bounce you high.</li>
+          <li><b>Grape snow cone</b> — rare. Look for the soft golden glow floating
+          over a ledge. Touch it and you morph into a <b>butterfly for 10 seconds</b>:
+          tap <b>JUMP</b> to flap upward, steering still works, and your hands stay
+          yours — you can still push and grab mid-flight.</li>
         </ul>
-        <h3>Towers</h3>
-        <p>The host picks before the round: <b>Classic</b> (balanced), <b>Lava</b>
-        (more fire and fans), <b>Frost</b> (slippery drifting ledges, more webs).
-        Everything gets faster and meaner the higher the round climbs.</p>
+        <p>That's everything up there. Nothing on the tower hurts you — the danger
+        is the rising scroll, the fall, and each other.</p>
+        <h3>Color schemes</h3>
+        <p>The host picks a look before the round: <b>Light</b>, <b>Dark</b>, or
+        <b>Disco</b> — where the world fades through the spectrum while your
+        climber stays your color. It's pure looks: the climb, the physics and
+        the springs are identical on all three. The scroll gets faster the
+        higher the round climbs.</p>
         <button class="btn" id="help-close" style="width:100%; margin-top:16px;">Close</button>
       </div>
     </div>
