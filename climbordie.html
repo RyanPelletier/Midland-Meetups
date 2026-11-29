@@ -90,6 +90,13 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         border:1px solid var(--line); border-radius:999px; padding:5px 12px; font-weight:500; font-size:13px; color:var(--muted);
       }
       .pill b{ font-size:14px; color:var(--ink); font-weight:600; }
+      /* Transport path tag: state only — "cloud" (Firestore) or "local"
+         (BroadcastChannel, same browser). Tiny and quiet on purpose. */
+      #hud-transport{ text-transform:lowercase; }
+      #ctrl-transport{
+        font-size:11px; font-weight:500; color:var(--muted);
+        text-align:right; margin:-6px 2px 10px; letter-spacing:.04em;
+      }
       #host-alert{
         background:var(--panel2); color:var(--danger); border:1px solid var(--danger);
         border-radius:6px; padding:10px 14px; font-weight:500; margin-bottom:10px; font-size:14px;
@@ -259,6 +266,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
           <span class="pill" id="hud-phase">Lobby</span>
           <span class="pill">Height <b id="hud-height">0m</b></span>
           <span class="pill">Climbers <b id="hud-alive">0</b></span>
+          <span class="pill hidden" id="hud-transport"></span>
           <span style="flex:1"></span>
           <button class="btn ghost small" id="btn-host-home" type="button">Close match</button>
         </div>
@@ -306,6 +314,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
           <div id="ctrl-hp-wrap"><div id="ctrl-hp-fill"></div></div>
           <div id="ctrl-status"></div>
         </div>
+        <div id="ctrl-transport" class="hidden"></div>
         <div id="end-banner" class="hidden"></div>
         <div class="panel" id="wait-panel">
           <h2 id="wait-title">You're in!</h2>
@@ -387,6 +396,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     /* ---------------- transports ---------------- */
     /* Local demo bus: BroadcastChannel, one channel per match code. */
     function LocalBus(code, clientId){
+      this.kind = "local";
       this.clientId = clientId; this.onDeliver = null; this.bc = null;
       var self = this;
       if("BroadcastChannel" in window){ try{ this.bc = new BroadcastChannel("climbordie-"+code); }catch(e){ this.bc = null; } }
@@ -407,6 +417,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       });
     }
     function FirestoreBus(code, clientId, opts){
+      this.kind = "cloud";
       this.clientId = clientId; this.onDeliver = null; this.onError = null; this.onReady = null;
       this.ready = false;
       this.unsub = null; this.col = null; this.queue = []; this.code = code;
@@ -482,7 +493,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
        the local fallback only reaches tabs of the same browser, so a
        silent fallback strands phones with no explanation. */
     function makeBus(code, clientId, opts){
-      var handlers = [], errHandlers = [], readyHandlers = [], impl = null, pending = [], isReady = false;
+      var handlers = [], errHandlers = [], readyHandlers = [], transportHandlers = [], impl = null, pending = [], isReady = false, transportName = null;
       function deliver(msg){
         if(!msg || msg.from === clientId) return;
         if(msg.to && msg.to !== clientId) return;
@@ -500,8 +511,14 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         var r = readyHandlers; readyHandlers = [];
         r.forEach(function(fn){ fn(); });
       }
+      function setTransport(name){
+        if(transportName === name) return;
+        transportName = name;
+        transportHandlers.forEach(function(fn){ fn(name); });
+      }
       function setImpl(b){
         impl = b;
+        setTransport(b.kind || "cloud");
         var p = pending; pending = [];
         p.forEach(function(item){ impl.send(item[0], item[1], item[2]); });
       }
@@ -512,6 +529,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         on: function(fn){ handlers.push(fn); },
         onError: function(fn){ errHandlers.push(fn); },
         onReady: function(fn){ if(isReady) fn(); else readyHandlers.push(fn); },
+        transport: function(){ return transportName; },
+        onTransport: function(fn){ transportHandlers.push(fn); if(transportName) fn(transportName); },
         close: function(){ if(impl && impl.close) impl.close(); handlers = []; errHandlers = []; readyHandlers = []; }
       };
       if(FIREBASE_ENABLED){
@@ -1702,6 +1721,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     }
     function startHost(withBots){
       teardownHost(); teardownController();
+      var oldTag = $("hud-transport"); if(oldTag) oldTag.classList.add("hidden");
       var code = makeCode();
       hostId = uid();
       host = new Game(code, "light");
@@ -1709,6 +1729,10 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       host.resetMatch();
       hostBus = makeBus(code, hostId, { catchUpJoins:true });
       hostBus.on(hostOnMessage);
+      hostBus.onTransport(function(name){
+        var tag = $("hud-transport");
+        if(tag){ tag.textContent = name; tag.classList.remove("hidden"); }
+      });
       var busFailed = false;
       hostBus.onReady(function(){
         var alert = $("host-alert");
@@ -1893,9 +1917,14 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     }
     function startController(code, name){
       teardownHost(); teardownController();
+      var oldTag = $("ctrl-transport"); if(oldTag) oldTag.classList.add("hidden");
       ctrl = newController(code, name);
       ctrl.bus = makeBus(code, ctrl.id);
       ctrl.bus.on(ctrlOnMessage);
+      ctrl.bus.onTransport(function(name){
+        var tag = $("ctrl-transport");
+        if(tag){ tag.textContent = name; tag.classList.remove("hidden"); }
+      });
       ctrl.bus.onError(function(err){
         if(!ctrl) return;
         ctrl.connError = errText(err);
