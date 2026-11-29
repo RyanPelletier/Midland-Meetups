@@ -110,6 +110,12 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         display:inline-block; color:#fff; font-weight:600; border-radius:999px;
         padding:4px 12px; margin:0 6px 8px 0; font-size:13px;
       }
+      .bot-box{ border-top:1px solid var(--line); margin-top:14px; padding-top:14px; text-align:left; }
+      .bot-head{ display:flex; justify-content:space-between; align-items:baseline; gap:10px; }
+      .bot-controls{ display:flex; gap:8px; align-items:center; margin-top:10px; flex-wrap:wrap; }
+      .bot-step{ width:40px; padding-left:0; padding-right:0; font-size:20px; line-height:1; text-align:center; }
+      .bot-fill{ margin-left:auto; }
+      @media (max-width:420px){ .bot-fill{ margin-left:0; } }
       .map-picker{ display:flex; flex-direction:column; gap:8px; margin:10px 0; }
       .map-opt{
         display:flex; gap:12px; align-items:center; text-align:left; cursor:pointer;
@@ -269,6 +275,15 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
               <div class="big-code" id="lobby-code">····</div>
               <p class="join-url" id="join-url"></p>
               <div id="lobby-players" style="margin-top:12px;"><span class="muted">No players yet — be the first!</span></div>
+              <div class="bot-box" id="bot-box">
+                <div class="bot-head"><h3 style="font-size:16px;">Bots</h3><span class="muted" id="bot-count" style="font-size:13px; font-weight:600;">0 bots</span></div>
+                <p class="muted" style="font-size:13.5px; line-height:1.45; margin:6px 0 0;">Fill the tower when you're short on climbers. Bots climb, push and grab like everyone else — perfect for playing solo or with just 1–2 friends.</p>
+                <div class="bot-controls">
+                  <button class="btn ghost small bot-step" id="btn-bot-minus" type="button" aria-label="Remove a bot">−</button>
+                  <button class="btn ghost small" id="btn-bot-plus" type="button">+ Add bot</button>
+                  <button class="btn ghost small bot-fill" id="btn-bot-fill" type="button">Fill to 5 climbers</button>
+                </div>
+              </div>
               <h3 style="font-size:16px; margin-top:8px;">Pick a color scheme</h3>
               <div class="map-picker" id="map-picker"></div>
               <button class="btn green" id="btn-start" style="width:100%;" disabled>Start climbing</button>
@@ -829,7 +844,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         if(a.elim !== b.elim) return a.elim ? 1 : -1;
         return b.maxY - a.maxY;
       }).map(function(p){
-        return { id:p.id, name:p.name, color:p.color, height:self.heightM(p.maxY), out:p.elim, winner:p.id === self.winnerId };
+        return { id:p.id, name:p.name, color:p.color, height:self.heightM(p.maxY), out:p.elim, winner:p.id === self.winnerId, isBot:!!p.isBot };
       });
     };
     Game.prototype.statusMask = function(p){
@@ -1133,13 +1148,52 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         }
       });
     }
+    /* ---------------- lobby bots ----------------
+       Bots are real players (isBot) driven by Game.botControl — they
+       climb, use springs, chase the snow cone, push and grab exactly
+       like a phone player. The lobby controls below let the host top
+       up a small lobby so solo play or 1–2 friends still gets a full
+       race. Bots yield: a human joining a full lobby bumps a bot. */
+    var BOT_NAMES = ["Pico", "Juno", "Moss", "Vex", "Tilda", "Bram", "Suki", "Nilo"];
+    var BOT_SKILLS = [0.90, 0.74, 0.60, 0.47, 0.33, 0.82, 0.55, 0.42];
+    function botCount(game){ return game.playerList().filter(function(p){ return p.isBot; }).length; }
+    function humanCount(game){ return game.playerList().length - botCount(game); }
+    function addLobbyBot(game){
+      if(!game || game.phase !== "lobby" || game.order.length >= MAX_PLAYERS) return false;
+      var used = {};
+      game.playerList().forEach(function(p){ used[p.name] = true; });
+      var name = null, skill = 0.55;
+      for(var i = 0; i < BOT_NAMES.length; i++){
+        if(!used[BOT_NAMES[i]]){ name = BOT_NAMES[i]; skill = BOT_SKILLS[i]; break; }
+      }
+      if(!name){ name = "Bot " + (botCount(game) + 1); skill = 0.5 + Math.random() * 0.3; }
+      game.addPlayer(uid(), name, true, skill);
+      game.scoreDirty = true;
+      return true;
+    }
+    function removeLobbyBot(game){
+      if(!game || game.phase !== "lobby") return false;
+      var bots = game.playerList().filter(function(p){ return p.isBot; });
+      if(!bots.length) return false;
+      var bot = bots[bots.length - 1];
+      delete game.players[bot.id];
+      game.order = game.order.filter(function(id){ return id !== bot.id; });
+      game.scoreDirty = true;
+      return true;
+    }
+    function fillLobbyBots(game, target){
+      var goal = Math.min(target || 5, MAX_PLAYERS);
+      var added = 0;
+      while(game && game.order.length < goal && addLobbyBot(game)) added++;
+      return added;
+    }
     function renderScores(game){
       var st = game.standings();
       $("score-list").innerHTML = st.length ? st.map(function(s, i){
         return '<div class="score-row' + (s.out ? " out" : "") + (i === 0 && game.phase === "playing" ? " leader" : "") + '">' +
           '<span class="rk">' + (i + 1) + '</span>' +
           '<span class="dot" style="background:' + s.color + '"></span>' +
-          '<span class="nm">' + esc(s.name) + (s.winner ? " ★" : "") + '</span>' +
+          '<span class="nm">' + esc(s.name) + (s.isBot ? " (bot)" : "") + (s.winner ? " ★" : "") + '</span>' +
           '<span class="sc">' + s.height + "m</span></div>";
       }).join("") : '<p class="muted">No players yet.</p>';
       $("hud-alive").textContent = game.aliveList().length + " / " + game.order.length;
@@ -1153,10 +1207,18 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       }).join("");
       $("lobby-players").innerHTML = chips || '<span class="muted">No players yet — be the first!</span>';
       var n = game.playerList().length;
+      var bc = botCount(game), hc = n - bc;
+      var botCountEl = $("bot-count");
+      if(botCountEl) botCountEl.textContent = bc + (bc === 1 ? " bot" : " bots");
+      var bMinus = $("btn-bot-minus"), bPlus = $("btn-bot-plus"), bFill = $("btn-bot-fill");
+      if(bMinus) bMinus.disabled = bc === 0 || game.phase !== "lobby";
+      if(bPlus) bPlus.disabled = n >= MAX_PLAYERS || game.phase !== "lobby";
+      if(bFill) bFill.disabled = n >= 5 || n >= MAX_PLAYERS || game.phase !== "lobby";
       if(n > 0){ var cn = $("conn-note"); if(cn){ cn.textContent = ""; cn.style.color = ""; } }
       $("btn-start").disabled = n === 0;
-      $("start-note").textContent = n === 0 ? "Waiting for players…" :
-        n + (n === 1 ? " climber" : " climbers") + " · " + game.map.name;
+      if(n === 0) $("start-note").textContent = "Waiting for players… or add bots to start solo";
+      else if(bc > 0) $("start-note").textContent = n + (n === 1 ? " climber" : " climbers") + " (" + hc + " human" + (hc === 1 ? "" : "s") + " + " + bc + " bot" + (bc === 1 ? "" : "s") + ") · " + game.map.name;
+      else $("start-note").textContent = n + (n === 1 ? " climber" : " climbers") + " · " + game.map.name;
       renderScores(game);
     }
     function renderMapPicker(game){
@@ -1210,8 +1272,13 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       var game = host, d = msg.data || {};
       if(msg.type === "join"){
         if(!game.players[msg.from] && game.order.length >= MAX_PLAYERS){
-          hostBus.send("full", {}, msg.from);
-          return;
+          /* Bots yield to real people: bump the newest bot to make room. */
+          if(game.phase === "lobby" && removeLobbyBot(game)){
+            try{ renderLobby(game); }catch(e){}
+          } else {
+            hostBus.send("full", {}, msg.from);
+            return;
+          }
         }
         var p = null;
         try{ p = game.addPlayer(msg.from, d.name, false); }
@@ -1277,7 +1344,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         return '<div class="score-row' + (s.out ? " out" : "") + '">' +
           '<span class="rk">' + (i + 1) + '</span>' +
           '<span class="dot" style="background:' + s.color + '"></span>' +
-          '<span class="nm">' + esc(s.name) + (s.winner ? " ★" : "") + '</span>' +
+          '<span class="nm">' + esc(s.name) + (s.isBot ? " (bot)" : "") + (s.winner ? " ★" : "") + '</span>' +
           '<span class="sc">' + s.height + "m</span></div>";
       }).join("");
       $("end-overlay").classList.remove("hidden");
@@ -1656,9 +1723,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       });
       hostBus.onError(function(err){ busFailed = true; hostReportError("live connection", err); });
       if(withBots){
-        var botNames = ["Pico", "Juno", "Moss", "Vex", "Tilda"];
-        var skills = [0.9, 0.74, 0.6, 0.47, 0.33];
-        botNames.forEach(function(nm, i){ host.addPlayer(uid(), nm, true, skills[i]); });
+        for(var bi = 0; bi < 5; bi++) host.addPlayer(uid(), BOT_NAMES[bi], true, BOT_SKILLS[bi]);
         host.resetMatch();
       }
       showView("view-host");
@@ -1965,6 +2030,9 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         $("join-code").value = $("join-code").value.toUpperCase().replace(/[^A-Z]/g, "");
       });
       $("btn-start").addEventListener("click", function(){ if(host && host.playerList().length) startMatch(host); });
+      $("btn-bot-plus").addEventListener("click", function(){ if(host && addLobbyBot(host)) renderLobby(host); });
+      $("btn-bot-minus").addEventListener("click", function(){ if(host && removeLobbyBot(host)) renderLobby(host); });
+      $("btn-bot-fill").addEventListener("click", function(){ if(host){ fillLobbyBots(host, 5); renderLobby(host); } });
       $("btn-play-again").addEventListener("click", function(){ if(host) backToLobby(host); });
       $("btn-end-home").addEventListener("click", function(){ teardownHost(); showView("view-home"); });
       $("btn-host-home").addEventListener("click", function(){ teardownHost(); showView("view-home"); });
@@ -2065,6 +2133,13 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         climber stays your color. It's pure looks: the climb, the physics and
         the springs are identical on all three. The scroll gets faster the
         higher the round climbs.</p>
+        <h3>Bots</h3>
+        <p>Short on players? In the lobby the host can <b>add bots</b> — or tap
+        <b>Fill to 5 climbers</b> — so playing solo or with just 1–2 friends
+        still feels like a full race. Bots climb, use springs, chase the snow
+        cone, and push and grab like everyone else, each at its own skill
+        level. Remove them with the − button, and if a real player joins a
+        full lobby, a bot steps aside to make room.</p>
         <button class="btn" id="help-close" style="width:100%; margin-top:16px;">Close</button>
       </div>
     </div>
