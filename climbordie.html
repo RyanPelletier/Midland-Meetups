@@ -535,7 +535,10 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     var MOVE_SPEED = 305;
     var JUMP_V = 790;
     var COYOTE = 0.12, JUMP_BUF = 0.14;
-    var ROW_GAP = 92;
+    var PLAYER_H = 32;               /* climber height: feet at y-16, crown at y+16 */
+    var JUMP_RISE = JUMP_V * JUMP_V / (2 * GRAV);   /* ≈208 units — the ceiling of one jump */
+    var ROW_GAP_MIN = PLAYER_H + 24; /* 56: rows never stack closer than a climber is tall */
+    var ROW_GAP_MAX = Math.floor(JUMP_RISE * 0.72); /* ≈150: every row stays inside one jump */
     var ATTACK_RANGE = 112;
     var ATTACK_CD = 1.5;              /* shared by push and grab */
     var GRAB_HOLD_S = 0.25;           /* hold this long to convert to a grab */
@@ -562,26 +565,26 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         name:"Classic Tower", swatch:"#141412",
         desc:"A balanced mix of everything the tower can throw at you.",
         sky:"#ffffff", wall:"#ffffff", wallEdge:"#e8e6e1", plat:"#141412", platTop:"#141412", dark:false,
-        hazardBase:0.30, slippery:false,
-        weights:{ spring:20, fan:14, web:13, spore:15, fire:13, spike:15 }
+        hazardBase:0.16, slippery:false,
+        weights:{ spring:44, fan:7, web:6, spore:7, fire:6, spike:7 }
       },
       lava: {
         name:"Lava Tower", swatch:"#c23b2e",
         desc:"More fire vents and launch fans. Watch the floor — and the air.",
         sky:"#111110", wall:"#141414", wallEdge:"#2b2b28", plat:"#f2f2ef", platTop:"#f2f2ef", dark:true,
-        hazardBase:0.37, slippery:false,
-        weights:{ spring:13, fan:26, web:8, spore:8, fire:31, spike:14 }
+        hazardBase:0.22, slippery:false,
+        weights:{ spring:34, fan:12, web:5, spore:5, fire:13, spike:7 }
       },
       frost: {
         name:"Frost Tower", swatch:"#8aa8b8",
         desc:"Slippery ledges with drift, and webs everywhere. Momentum is a hazard too.",
         sky:"#f7f9fa", wall:"#ffffff", wallEdge:"#dee6ea", plat:"#2f3e46", platTop:"#2f3e46", dark:false,
-        hazardBase:0.35, slippery:true,
-        weights:{ spring:16, fan:10, web:29, spore:16, fire:4, spike:15 }
+        hazardBase:0.20, slippery:true,
+        weights:{ spring:36, fan:6, web:12, spore:8, fire:3, spike:7 }
       }
     };
     function pickHazard(map, hf){
-      var p = map.hazardBase + hf * 0.33;
+      var p = map.hazardBase + hf * 0.18;
       if(Math.random() > p) return null;
       var w = map.weights, total = 0, k;
       for(k in w) total += w[k];
@@ -650,6 +653,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       this.platforms = [{ x:-20, y:0, w:WORLD_W + 40, hazard:null, base:true }];
       this.lastRowCenters = [WORLD_W / 2];
       this.genY = 130;
+      this.rowGap = 130;   /* the base-to-first-row gap, inside [ROW_GAP_MIN, ROW_GAP_MAX] */
       this.genPlatforms(this.camY + VIEW_H + 320);
       var list = this.playerList();
       this.startedCount = list.length;
@@ -671,26 +675,51 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       while(this.genY < upTo){
         var y = this.genY;
         var hf = clamp((y - 500) / 6500, 0, 1);
-        /* The first ledge of each row anchors within a jump's horizontal
-           reach of a ledge in the row below, so the tower is always
-           climbable; the optional second ledge goes anywhere. */
         if(!this.lastRowCenters || !this.lastRowCenters.length) this.lastRowCenters = [WORLD_W / 2];
+        /* Spacing is deliberate, derived from the physics constants.
+           Vertical: this.rowGap is the distance from the row below and is
+           always inside [ROW_GAP_MIN, ROW_GAP_MAX] — never closer than a
+           climber's height (stacked rows read as mush), never beyond one
+           jump's rise (no unreachable rows).
+           Horizontal: a jump that lands `gap` higher stays airborne for
+           (JUMP_V + sqrt(JUMP_V² − 2·GRAV·gap)) / GRAV seconds, so its
+           sideways reach is MOVE_SPEED × that airtime. The row's first
+           ledge anchors within that reach (with margin) of a ledge below,
+           so the tower is always climbable — no dead ends. */
+        var gapBelow = this.rowGap || ROW_GAP_MIN;
+        var disc = Math.max(0, JUMP_V * JUMP_V - 2 * GRAV * gapBelow);
+        var reach = MOVE_SPEED * (JUMP_V + Math.sqrt(disc)) / GRAV * 0.85;
         var centers = [];
-        var n = Math.random() < 0.55 ? 2 : 1;
-        for(var i = 0; i < n; i++){
-          var w = rand(112, 172);
-          var cx;
-          if(i === 0){
-            var anchor = this.lastRowCenters[Math.floor(Math.random() * this.lastRowCenters.length)];
-            cx = clamp(anchor + rand(-195, 195), w / 2 + 8, WORLD_W - w / 2 - 8);
-          } else {
-            cx = rand(w / 2 + 6, WORLD_W - w / 2 - 6);
+        var w = rand(112, 172);
+        var anchor = this.lastRowCenters[Math.floor(Math.random() * this.lastRowCenters.length)];
+        var cx = clamp(anchor + rand(-reach, reach), w / 2 + 8, WORLD_W - w / 2 - 8);
+        centers.push(cx);
+        this.platforms.push({ x:cx - w / 2, y:y, w:w, hazard:pickHazard(this.map, hf), dir: Math.random() < 0.5 ? -1 : 1, webUsed:false, sporeAlive:true });
+        /* Optional second ledge: only when it fits without crowding —
+           its edges stay clear of the first ledge's, and it sits within a
+           same-height jump of the first ledge or within reach of the row
+           below, so it is a real route, never decoration in dead air. */
+        if(Math.random() < 0.55){
+          var sameRowReach = MOVE_SPEED * (2 * JUMP_V / GRAV) * 0.8;
+          for(var tries = 0; tries < 6; tries++){
+            var w2 = rand(112, 172);
+            var cx2 = rand(w2 / 2 + 6, WORLD_W - w2 / 2 - 6);
+            if(Math.abs(cx2 - cx) < (w + w2) / 2 + 26) continue;   /* edges would crowd */
+            var okRoute = Math.abs(cx2 - cx) <= sameRowReach;
+            if(!okRoute){
+              for(var b = 0; b < this.lastRowCenters.length; b++){
+                if(Math.abs(cx2 - this.lastRowCenters[b]) <= reach){ okRoute = true; break; }
+              }
+            }
+            if(!okRoute) continue;
+            centers.push(cx2);
+            this.platforms.push({ x:cx2 - w2 / 2, y:y, w:w2, hazard:pickHazard(this.map, hf), dir: Math.random() < 0.5 ? -1 : 1, webUsed:false, sporeAlive:true });
+            break;
           }
-          centers.push(cx);
-          this.platforms.push({ x:cx - w / 2, y:y + rand(-8, 8), w:w, hazard:pickHazard(this.map, hf), dir: Math.random() < 0.5 ? -1 : 1, webUsed:false, sporeAlive:true });
         }
         this.lastRowCenters = centers;
-        this.genY += ROW_GAP * rand(0.92, 1.1);
+        this.rowGap = rand(ROW_GAP_MIN, ROW_GAP_MAX);
+        this.genY += this.rowGap;
       }
     };
     Game.prototype.scrollSpeed = function(){
@@ -858,7 +887,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     Game.prototype.updateRocks = function(dt){
       var now = this.now;
       this.rockTimer -= dt;
-      var interval = clamp(5.6 - this.elapsed * 0.032, 2.1, 5.6);
+      var interval = clamp(8.5 - this.elapsed * 0.04, 3.8, 8.5);
       if(this.rockTimer <= 0){
         this.rockTimer = interval * rand(0.7, 1.3);
         var alive = this.aliveList();
@@ -1374,27 +1403,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       ctx.moveTo(FIELD_X + .5, 0); ctx.lineTo(FIELD_X + .5, AH);
       ctx.moveTo(FIELD_X + WORLD_W + .5, 0); ctx.lineTo(FIELD_X + WORLD_W + .5, AH);
       ctx.stroke();
-
-      /* height rail: small numbers, tick, climber dots — nothing else */
-      ctx.fillStyle = mute;
-      ctx.font = "500 12px system-ui, sans-serif"; ctx.textAlign = "left";
-      var topM = game.heightM(camY + VIEW_H), botM = game.heightM(camY);
-      for(var m = botM; m <= topM + 1; m++){
-        if(m % 25 !== 0) continue;
-        var yy = sy(m * 50);
-        if(yy < 14 || yy > AH - 6) continue;
-        ctx.fillText(m + "m", 14, yy + 4);
-        ctx.fillRect(56, yy, 18, 1);
-      }
-      game.playerList().forEach(function(p){
-        if(p.elim) return;
-        var py = clamp(sy(p.y), 10, AH - 10);
-        ctx.fillStyle = p.color;
-        ctx.beginPath(); ctx.arc(112, py, 5, 0, Math.PI * 2); ctx.fill();
-      });
-      ctx.font = "600 13px system-ui, sans-serif";
-      ctx.fillStyle = map.dark ? "#f2f2ef" : "#141412";
-      ctx.fillText(game.heightM(camY + VIEW_H) + "m", 14, 26);
 
       /* platforms: a 3px bar; hazards: one small glyph above it */
       game.platforms.forEach(function(pl){
