@@ -125,6 +125,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       }
       .score-row:last-child{ border-bottom:none; }
       .score-row .dot{ width:14px; height:14px; border-radius:50%; flex:none; box-shadow:inset 0 0 0 2px rgba(0,0,0,.18); }
+      .tdot{ display:inline-block; width:9px; height:9px; border-radius:50%; flex:none; vertical-align:middle; }
       .score-row .nm{ flex:1; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
       .score-row .sc{ font-weight:900; font-variant-numeric:tabular-nums; }
       #end-overlay{
@@ -370,6 +371,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
             <span>Score <span id="ctrl-score">0</span></span>
             <span>Credits <span id="ctrl-credits">0</span></span>
             <span id="ctrl-phase-label">Lobby</span>
+            <span><span class="tdot" id="ctrl-path-dot" style="background:transparent; box-shadow:inset 0 0 0 2px rgba(255,255,255,.85);"></span> <span id="ctrl-path">cloud</span></span>
           </div>
         </div>
 
@@ -556,6 +558,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
           <li><b>Railgun:</b> hold the bow to charge, release to fire. A charged shot pierces the whole line and kills instantly, mechs included. 5-second recharge; an undercharged shot fizzles with no recharge.</li>
           <li><b>Beam:</b> hold the bow to burn whatever your dot touches. About 3 seconds of burn per full charge, then a long 8-second recharge.</li>
         </ul>
+        <h4>Connection</h4>
+        <p>Phones first meet the host through the cloud, then try to open a <b>direct</b> link over the local Wi-Fi: aim and your score/state stream straight between phone and host, which is faster and uses far less cloud traffic. The tiny dot by each player's name shows the live path — solid green is direct, a hollow ring is cloud — and your phone shows its own path next to your score. If a direct link drops mid-match, that phone quietly falls back to the cloud stream on its own; the match never pauses or resets, the host keeps trying to re-open the direct link in the background, and a match can mix direct and cloud players freely.</p>
         <h4>Co-op rules</h4>
         <p>Up to 3 defenders per defense match, each with their own color, bow, score, credits and shop. One shared wall: a breach hurts everyone. A 4th phone is told the match is full. Difficulty scales with the team — more spawns and a faster march with 2–3 defenders, and giants and mechs get +2 HP per extra defender.</p>
       </div>
@@ -573,6 +577,11 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
        paint-garden project under games/archery/matches/{code}/messages,
        with a BroadcastChannel local fallback (host + controllers as tabs
        of one browser) and a solo bot demo that needs no transport.
+       On top of that sits a hybrid WebRTC layer: Firestore introduces
+       each phone to the host (signaling rides the same message bus),
+       then that phone's aim and per-player state flow over a direct
+       data channel when one opens, with Firestore streaming kept live
+       underneath as the per-player automatic fallback.
        ===================================================================== */
 
     /* Same Firebase project as Paint Garden (project "paint-garden").
@@ -770,6 +779,18 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     var AIM_PREDICT_S = 0.055;   /* seconds of target velocity to aim ahead */
     var AIM_PREDICT_MAX = 0.05;  /* max prediction offset, in screen units */
     var AIM_TVEL_MAX = 2.5;      /* max estimated target speed, units/sec */
+    /* WebRTC hybrid transport: Firestore introduces (signaling rides the
+       message bus) and stays as the fallback; once a peer's data channel
+       opens, that player's aim + pstate flow direct, phone ↔ host, over
+       the local network. Public STUN only, no TURN — the target room is
+       same-Wi-Fi play. */
+    var RTC_ICE_SERVERS = [{ urls:"stun:stun.l.google.com:19302" }];
+    var RTC_HB_MS = 4000;        /* Firestore pstate heartbeat for direct players */
+    var RTC_MAX_RESTART = 2;     /* ICE restarts per peer before giving up on it */
+    var RTC_MAX_PEERS = 4;       /* fresh peer attempts per player per host session */
+    var RTC_RETRY_MS = 6000;     /* cooldown between fresh peer attempts */
+    var RTC_AIM_MS = 33;         /* aim stream gate over the data channel (~30/sec) */
+    var RTC_AIM_DEADBAND = 0.0025;
     var PRICES = { smoke:4, splinter:6, tracker:8, exploding:10, laser:15, white:5 };
     var SPECIAL_INFO = {
       smoke:     { name:"Smoke arrow",     color:"#9aa3a8" },
@@ -2395,6 +2416,183 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     /* ---------------- host networking / flow ---------------- */
     var hostBus = null, hostId = null, hostRAF = null, hostLastTs = 0;
 
+    /* ---------------- WebRTC direct links (host side) ----------------
+       One RTCPeerConnection per phone; the host is the offerer and
+       signaling (SDP offer/answer, ICE candidates) rides the existing
+       bus as rtc-offer / rtc-answer / rtc-ice messages — a few writes
+       per player per match. While a link is open, that phone's aim
+       arrives on the data channel (fed to applyAim — the exact same
+       smoothing/prediction path as Firestore aim) and its pstate goes
+       back on the channel (see emitPState). The Firestore paths stay
+       live underneath the whole time, so losing a link is a per-player,
+       no-reset event: the phone reverts to cloud aim on its next tick
+       and the host pushes it a fresh cloud pstate immediately. Peers
+       are fully independent — one phone's failure touches nobody else,
+       and a match can mix direct and cloud players freely. */
+    var hostPeers = {};   /* playerId -> peer record */
+    var hostHbTimer = null;
+
+    function rtcSupported(){ return typeof RTCPeerConnection !== "undefined"; }
+    function peerIsOpen(id){
+      var rec = hostPeers[id];
+      return !!(rec && rec.open && rec.ch && rec.ch.readyState === "open");
+    }
+    /* Tiny state-only transport tag for lobby chips and score rows:
+       solid green = direct (WebRTC), hollow ring = cloud (Firestore). */
+    function transportDot(p){
+      if(!p || p.isBot) return "";
+      if(peerIsOpen(p.id))
+        return ' <span class="tdot" title="direct" style="background:#22c55e;"></span>';
+      return ' <span class="tdot" title="cloud" style="background:transparent; box-shadow:inset 0 0 0 2px rgba(140,140,140,.85);"></span>';
+    }
+    function refreshTransportUI(){
+      if(!host) return;
+      try{ renderLobby(host); }catch(e){}
+    }
+    function rtcEnsurePeer(id){
+      if(!rtcSupported() || !hostBus || !host) return;
+      var pl = host.players[id];
+      if(!pl || pl.isBot) return;
+      var rec = hostPeers[id];
+      if(rec){
+        if(rec.open || rec.state === "connecting") return;
+        if(rec.attempts >= RTC_MAX_PEERS) return;
+        if(Date.now() - rec.lastTry < RTC_RETRY_MS) return;
+      }
+      rtcStartPeer(id);
+    }
+    function rtcStartPeer(id){
+      var prev = hostPeers[id];
+      if(prev){
+        try{ if(prev.ch) prev.ch.close(); }catch(e){}
+        try{ if(prev.pc) prev.pc.close(); }catch(e){}
+      }
+      var rec = {
+        id:id, pc:null, ch:null, open:false, state:"connecting",
+        attempts:(prev ? prev.attempts : 0) + 1, restarts:0,
+        lastTry:Date.now(), remoteSet:false, iceQ:[]
+      };
+      hostPeers[id] = rec;
+      try{
+        var pc = new RTCPeerConnection({ iceServers:RTC_ICE_SERVERS });
+        rec.pc = pc;
+        pc.onicecandidate = function(ev){
+          if(ev.candidate && hostBus){
+            try{ hostBus.send("rtc-ice", { cand:ev.candidate.toJSON() }, id); }catch(e){}
+          }
+        };
+        pc.onconnectionstatechange = function(){
+          if(hostPeers[id] !== rec) return;
+          if(pc.connectionState === "failed") rtcPeerFailed(rec);
+          else if(pc.connectionState === "connected" && rec.ch && rec.ch.readyState === "open" && !rec.open){
+            /* An ICE restart healed the link: the channel never closed,
+               so onopen does not refire — restore the direct flag here. */
+            rec.open = true; rec.state = "open";
+            var p2 = host && host.players[id];
+            if(p2){ p2._psKey = null; sendPState(host, p2); }
+            refreshTransportUI();
+          }
+          else if(pc.connectionState === "closed"){
+            rec.open = false; if(rec.state !== "down") rec.state = "down";
+            refreshTransportUI();
+          }
+        };
+        var ch = pc.createDataChannel("live");
+        rec.ch = ch;
+        ch.onopen = function(){
+          if(hostPeers[id] !== rec) return;
+          rec.open = true; rec.state = "open"; rec.restarts = 0;
+          var p = host && host.players[id];
+          if(p){ p._psKey = null; sendPState(host, p); }
+          refreshTransportUI();
+        };
+        ch.onmessage = function(ev){
+          if(hostPeers[id] !== rec || !host) return;
+          var m = null;
+          try{ m = JSON.parse(ev.data); }catch(e){ return; }
+          if(m && m.t === "aim") applyAim(host, id, m);
+        };
+        ch.onclose = function(){
+          if(hostPeers[id] !== rec || rec.state === "down") return;
+          rtcPeerDown(rec);   /* instant Firestore fallback for this player */
+          setTimeout(function(){ if(host) rtcEnsurePeer(id); }, RTC_RETRY_MS);
+        };
+        rtcOffer(rec, false);
+      }catch(err){
+        rec.state = "down"; rec.open = false;
+      }
+    }
+    function rtcOffer(rec, restart){
+      var pc = rec.pc;
+      if(!pc) return;
+      pc.createOffer(restart ? { iceRestart:true } : undefined).then(function(){
+        return pc.setLocalDescription();
+      }).then(function(){
+        if(hostBus && pc.localDescription)
+          hostBus.send("rtc-offer", { gen:rec.attempts, sdp:{ type:pc.localDescription.type, sdp:pc.localDescription.sdp } }, rec.id);
+      }).catch(function(){ /* no offer → this player simply stays on cloud */ });
+    }
+    function rtcPeerFailed(rec){
+      if(rec.state === "down") return;
+      /* ICE restart before giving up: renegotiate on the same peer. */
+      if(rec.pc && rec.restarts < RTC_MAX_RESTART){
+        rec.restarts += 1; rec.state = "connecting"; rec.open = false;
+        try{ rec.pc.restartIce(); }catch(e){}
+        rtcOffer(rec, true);
+        refreshTransportUI();
+        return;
+      }
+      rtcPeerDown(rec);
+      setTimeout(function(){ if(host) rtcEnsurePeer(rec.id); }, RTC_RETRY_MS);
+    }
+    function rtcPeerDown(rec){
+      rec.open = false; rec.state = "down";
+      try{ if(rec.ch) rec.ch.close(); }catch(e){}
+      try{ if(rec.pc) rec.pc.close(); }catch(e){}
+      rec.ch = null; rec.pc = null; rec.remoteSet = false; rec.iceQ = [];
+      if(host){
+        /* Fresh cloud pstate right away — the phone's displayed state
+           never waits for the next change after a fallback. */
+        var p = host.players[rec.id];
+        if(p){ p._psKey = null; sendPState(host, p); }
+      }
+      refreshTransportUI();
+    }
+    function rtcHandleAnswer(id, sdp){
+      var rec = hostPeers[id];
+      if(!rec || !rec.pc || !sdp) return;
+      rec.pc.setRemoteDescription(sdp).then(function(){
+        rec.remoteSet = true;
+        var q = rec.iceQ; rec.iceQ = [];
+        q.forEach(function(c){ rtcAddIce(rec, c); });
+      }).catch(function(){});
+    }
+    function rtcAddIce(rec, cand){
+      if(!rec.pc || !cand) return;
+      try{ var pr = rec.pc.addIceCandidate(cand); if(pr && pr.catch) pr.catch(function(){}); }catch(e){}
+    }
+    function rtcHandleIce(id, cand){
+      var rec = hostPeers[id];
+      if(!rec || !rec.pc || !cand) return;
+      if(!rec.remoteSet){ rec.iceQ.push(cand); return; }
+      rtcAddIce(rec, cand);
+    }
+    /* Low-rate Firestore heartbeat for direct players: while the data
+       channel carries the live stream, the host still posts each direct
+       player's pstate to Firestore every few seconds. The cloud path
+       never goes cold — the phone's clock and state stay synced — so a
+       mid-match fallback is a switch, not a resync. */
+    function rtcHeartbeatTick(){
+      if(!host || !hostBus) return;
+      var now = Date.now();
+      host.playerList().forEach(function(p){
+        if(p.isBot || !peerIsOpen(p.id)) return;
+        if(now - (p._hbAt || 0) < RTC_HB_MS) return;
+        p._hbAt = now;
+        hostBus.send("pstate", buildPStatePayload(host, p), p.id);
+      });
+    }
+
     /* Firestore write budget (Spark free tier: 20k writes/day): pstate is
        a continuous broadcast, so it is capped at ~4.5 sends/sec per player
        AND skipped entirely when nothing a phone displays has changed.
@@ -2405,20 +2603,29 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
        buy results) never pass through here. */
     var PSTATE_MIN_MS = 220;
     function emitPState(p, payload, key){
-      if(!hostBus) return;
       if(key === p._psKey) return;
       p._psKey = key; p._psAt = Date.now();
-      hostBus.send("pstate", payload, p.id);
+      /* Direct link live: this player's state rides the data channel,
+         not a Firestore write. If the send throws (the channel died
+         between the check and the send), fall through to Firestore. */
+      if(peerIsOpen(p.id)){
+        try{ hostPeers[p.id].ch.send(JSON.stringify({ t:"pstate", data:payload })); return; }
+        catch(e){ /* fall through to the cloud path */ }
+      }
+      if(hostBus) hostBus.send("pstate", payload, p.id);
     }
-    function sendPState(game, p){
-      if(!hostBus || p.isBot) return;
-      var payload = {
+    function buildPStatePayload(game, p){
+      return {
         score:p.score, credits:p.credits, kills:p.kills, quiver:p.quiver,
         inv:p.inv, laser:p.laser, phase:game.phase, timeLeft:Math.ceil(game.timeLeft),
         mode:game.mode, theme:game.theme, health:game.health, kills:game.kills, elapsed:Math.floor(game.elapsed),
         weap: p.weap ? { empCd:Math.round(p.weap.empCd * 10) / 10, railCd:Math.round(p.weap.railCd * 10) / 10,
                          beamCharge:Math.round(p.weap.beamCharge), beamLock:Math.round(p.weap.beamLock * 10) / 10 } : null
       };
+    }
+    function sendPState(game, p){
+      if(!hostBus || p.isBot) return;
+      var payload = buildPStatePayload(game, p);
       /* change key: everything except the ever-ticking clock fields */
       var keyObj = {};
       for(var k in payload){ if(k !== "timeLeft" && k !== "elapsed") keyObj[k] = payload[k]; }
@@ -2448,7 +2655,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       $("lobby-code").textContent = game.code;
       $("hud-code").textContent = game.code;
       var chips = game.playerList().map(function(p){
-        return '<span class="pchip" style="background:' + p.color + '">' + esc(p.name) + "</span>";
+        return '<span class="pchip" style="background:' + p.color + '">' + esc(p.name) + transportDot(p) + "</span>";
       }).join("");
       $("lobby-players").innerHTML = chips || '<span class="muted">No players</span>';
       var n = game.playerList().length;
@@ -2476,7 +2683,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         var rows = game.playerList().map(function(p){
           teamScore += p.score;
           return '<div class="score-row"><span class="dot" style="background:' + p.color + '"></span>' +
-            '<span class="nm">' + esc(p.name) + '</span><span class="sc">' + p.score + " pts · " + p.kills + " kills</span></div>";
+            '<span class="nm">' + esc(p.name) + '</span>' + transportDot(p) + '<span class="sc">' + p.score + " pts · " + p.kills + " kills</span></div>";
         }).join("");
         if(!rows) rows = '<p class="muted">No defenders</p>';
         rows += '<div class="score-row"><span class="nm">Team score</span><span class="sc">' + teamScore + "</span></div>" +
@@ -2491,7 +2698,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       var list = game.playerList().slice().sort(function(a,b){ return b.score - a.score; });
       $("score-list").innerHTML = list.length ? list.map(function(p){
         return '<div class="score-row"><span class="dot" style="background:' + p.color + '"></span>' +
-               '<span class="nm">' + esc(p.name) + '</span><span class="sc">' + p.score +
+               '<span class="nm">' + esc(p.name) + '</span>' + transportDot(p) + '<span class="sc">' + p.score +
                ' <span class="muted" style="font-size:13px; font-weight:600;">/ ' + WIN_SCORE + "</span></span></div>";
       }).join("") : '<p class="muted">No players</p>';
       updateRangeStatus(game);
@@ -2550,8 +2757,49 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       try{ hostDispatch(msg); }
       catch(err){ hostReportError("message '" + (msg && msg.type) + "'", err); }
     }
+    /* One aim feed for both transports: Firestore aim messages and
+       data-channel aim packets land here, so the adaptive smoothing /
+       velocity prediction behaves identically whichever path a phone
+       is on — including mid-match switches between them. */
+    function applyAim(game, playerId, d){
+      if((game.mode === "solo" || game.mode === "neon") && !isDefender(game, playerId)) return;
+      var pl = game.players[playerId];
+      if(pl && typeof d.x === "number" && typeof d.y === "number"){
+        /* Aim arrives adaptively throttled from the phone (Firestore:
+           ~8/sec at a careful pace, bursting to ~20/sec on fast sweeps;
+           direct channel: up to ~30/sec) and lands in aimT, the target;
+           updateGame spring-follows aim toward it each frame and the
+           dot stays smooth. Each update also feeds aimTV, a smoothed
+           estimate of the target's velocity, which the spring uses for
+           its small clamped prediction. First sighting snaps, so the
+           dot appears where the phone is actually pointing. */
+        if(!pl.aimV) pl.aimV = { x:0, y:0 };
+        if(!pl.aimTV) pl.aimTV = { x:0, y:0 };
+        var nx = clamp(d.x, -0.05, 1.05), ny = clamp(d.y, -0.05, 1.05);
+        var nowMsg = Date.now();
+        if(pl.aim.seen && pl._aimMsgAt){
+          var dtMsg = (nowMsg - pl._aimMsgAt) / 1000;
+          if(dtMsg >= 0.02 && dtMsg <= 1){
+            var ivx = (nx - pl.aimT.x) / dtMsg, ivy = (ny - pl.aimT.y) / dtMsg;
+            var im = Math.sqrt(ivx*ivx + ivy*ivy);
+            if(im > AIM_TVEL_MAX){ ivx *= AIM_TVEL_MAX / im; ivy *= AIM_TVEL_MAX / im; }
+            pl.aimTV.x = pl.aimTV.x * 0.55 + ivx * 0.45;
+            pl.aimTV.y = pl.aimTV.y * 0.55 + ivy * 0.45;
+          }
+        }
+        pl._aimMsgAt = nowMsg; pl._aimAge = 0;
+        pl.aimT.x = nx; pl.aimT.y = ny;
+        if(!pl.aim.seen){
+          pl.aim.x = pl.aimT.x; pl.aim.y = pl.aimT.y;
+          pl.aimV.x = 0; pl.aimV.y = 0; pl.aimTV.x = 0; pl.aimTV.y = 0;
+        }
+        pl.aim.seen = true;
+      }
+    }
     function hostDispatch(msg){
       var game = host, d = msg.data || {};
+      if(msg.type === "rtc-answer"){ rtcHandleAnswer(msg.from, d.sdp); return; }
+      if(msg.type === "rtc-ice"){ rtcHandleIce(msg.from, d.cand); return; }
       if(msg.type === "join"){
         var defenseMode = game.mode === "solo" || game.mode === "neon";
         /* Co-op defense holds at most MAX_DEFENDERS defenders. A phone
@@ -2592,40 +2840,12 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         hostBus.send("welcome", { color:p.color, colorName:p.colorName, name:p.name, phase:game.phase, mode:game.mode, theme:game.theme, defender:isDef }, msg.from);
         try{ refreshShopPause(game); sendPState(game, p); renderLobby(game); }
         catch(err){ hostReportError("after a player joined", err); }
+        /* Introduce this phone to the direct-link layer. If a peer is
+           already connecting/open (join retries), this is a no-op; if a
+           previous peer died, it retries within its attempt budget. */
+        rtcEnsurePeer(msg.from);
       } else if(msg.type === "aim"){
-        if((game.mode === "solo" || game.mode === "neon") && !isDefender(game, msg.from)) return;
-        var pl = game.players[msg.from];
-        if(pl && typeof d.x === "number" && typeof d.y === "number"){
-          /* Aim arrives adaptively throttled from the phone (~8/sec at a
-             careful pace, bursting to ~20/sec on fast sweeps) and lands
-             in aimT, the target; updateGame spring-follows aim toward it
-             each frame and the dot stays smooth. Each message also feeds
-             aimTV, a smoothed estimate of the target's velocity, which
-             the spring uses for its small clamped prediction. First
-             sighting snaps, so the dot appears where the phone is
-             actually pointing. */
-          if(!pl.aimV) pl.aimV = { x:0, y:0 };
-          if(!pl.aimTV) pl.aimTV = { x:0, y:0 };
-          var nx = clamp(d.x, -0.05, 1.05), ny = clamp(d.y, -0.05, 1.05);
-          var nowMsg = Date.now();
-          if(pl.aim.seen && pl._aimMsgAt){
-            var dtMsg = (nowMsg - pl._aimMsgAt) / 1000;
-            if(dtMsg >= 0.02 && dtMsg <= 1){
-              var ivx = (nx - pl.aimT.x) / dtMsg, ivy = (ny - pl.aimT.y) / dtMsg;
-              var im = Math.sqrt(ivx*ivx + ivy*ivy);
-              if(im > AIM_TVEL_MAX){ ivx *= AIM_TVEL_MAX / im; ivy *= AIM_TVEL_MAX / im; }
-              pl.aimTV.x = pl.aimTV.x * 0.55 + ivx * 0.45;
-              pl.aimTV.y = pl.aimTV.y * 0.55 + ivy * 0.45;
-            }
-          }
-          pl._aimMsgAt = nowMsg; pl._aimAge = 0;
-          pl.aimT.x = nx; pl.aimT.y = ny;
-          if(!pl.aim.seen){
-            pl.aim.x = pl.aimT.x; pl.aim.y = pl.aimT.y;
-            pl.aimV.x = 0; pl.aimV.y = 0; pl.aimTV.x = 0; pl.aimTV.y = 0;
-          }
-          pl.aim.seen = true;
-        }
+        applyAim(game, msg.from, d);
       } else if(msg.type === "shoot"){
         var ps = game.players[msg.from];
         if(ps){ if(game.mode === "neon") neonShoot(game, ps, d); else hostShoot(game, ps, d); }
@@ -2763,12 +2983,21 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       renderQR(code);
       renderLobby(host);
       updateSoloHud(host);
+      if(hostHbTimer) clearInterval(hostHbTimer);
+      hostHbTimer = setInterval(rtcHeartbeatTick, 1000);
       hostLastTs = performance.now();
       hostRAF = requestAnimationFrame(hostLoop);
     }
     function teardownHost(){
       if(hostRAF) cancelAnimationFrame(hostRAF);
       hostRAF = null;
+      if(hostHbTimer){ clearInterval(hostHbTimer); hostHbTimer = null; }
+      for(var pid in hostPeers){
+        var rec = hostPeers[pid];
+        try{ if(rec.ch) rec.ch.close(); }catch(e){}
+        try{ if(rec.pc) rec.pc.close(); }catch(e){}
+      }
+      hostPeers = {};
       if(hostBus){ hostBus.close(); hostBus = null; }
       host = null;
     }
@@ -2804,6 +3033,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         calib:{ step:0, center:null, corners:{} },
         calibrated:false,
         aim:{ x:0.5, y:0.5 }, lastAimSent:{ x:-1, y:-1 }, lastAimAt:0, aimTimer:null,
+        lastRtcSent:{ x:-1, y:-1 }, lastRtcAt:0,
         /* bow */
         selected:"std", nocked:null, drawing:false, drawStartY:0, power:0, cooldownUntil:0
       };
@@ -2872,10 +3102,13 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       if(c.dir < 0) secs = Math.max(0, secs);
       var txt = fmtTime(secs), el = $("ctrl-time");
       if(el && el.textContent !== txt) el.textContent = txt;
+      paintPath();
     }
     function ctrlOnMessage(msg){
       if(!ctrl || !msg) return;
       var d = msg.data || {};
+      if(msg.type === "rtc-offer"){ rtcHandleOffer(msg.from, d); return; }
+      if(msg.type === "rtc-ice"){ rtcHandleIceCtrl(d.cand); return; }
       if(msg.type === "welcome"){
         ctrl.welcomed = true;
         clearInterval(ctrl.joinTimer);
@@ -2977,6 +3210,111 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         paintController();
       }
     }
+    /* ---------------- WebRTC direct link (phone side) ----------------
+       The host offers; this phone answers. Signaling rides the bus as
+       rtc-offer / rtc-answer / rtc-ice. While the channel is open, the
+       aim loop below streams over it at ~30/sec (no Firestore writes)
+       and pstate arrives on it. The Firestore aim loop stays armed the
+       whole time: if the channel closes, this phone is back on cloud
+       streaming on the very next aim tick — the match never notices,
+       and the host keeps the cloud path warm with a low-rate pstate
+       heartbeat so the switch has nothing to resync. */
+    var ctrlRtc = null;   /* { pc, ch, open, hostId, gen, remoteSet, iceQ } */
+    function rtcTeardownCtrl(){
+      if(!ctrlRtc) return;
+      var r = ctrlRtc; ctrlRtc = null;
+      try{ if(r.ch) r.ch.close(); }catch(e){}
+      try{ if(r.pc) r.pc.close(); }catch(e){}
+    }
+    function rtcFallbackNow(){
+      /* Force the Firestore aim loop to send on its next tick even if
+         the aim point has not moved since the last cloud send. */
+      if(ctrl){ ctrl.lastAimSent = { x:-1, y:-1 }; ctrl.lastAimAt = 0; }
+      paintPath();
+    }
+    function rtcHandleOffer(fromId, d){
+      if(!ctrl || !d || !d.sdp || typeof RTCPeerConnection === "undefined") return;
+      var r = ctrlRtc;
+      if(!r || r.hostId !== fromId || r.gen !== d.gen || !r.pc ||
+         r.pc.connectionState === "failed" || r.pc.connectionState === "closed"){
+        /* New host peer (or a dead one): build a fresh connection. A
+           repeat offer with the same gen is an ICE restart — it is
+           answered on the existing peer below instead. */
+        rtcTeardownCtrl();
+        r = { pc:null, ch:null, open:false, hostId:fromId, gen:d.gen, remoteSet:false, iceQ:[] };
+        ctrlRtc = r;
+        try{
+          var pc = new RTCPeerConnection({ iceServers:RTC_ICE_SERVERS });
+          r.pc = pc;
+          pc.onicecandidate = function(ev){
+            if(ev.candidate && ctrl && ctrl.bus){
+              try{ ctrl.bus.send("rtc-ice", { cand:ev.candidate.toJSON() }, r.hostId); }catch(e){}
+            }
+          };
+          pc.ondatachannel = function(ev){
+            var ch = ev.channel; r.ch = ch;
+            ch.onopen = function(){
+              if(ctrlRtc !== r) return;
+              r.open = true; paintPath();
+            };
+            ch.onmessage = function(ev2){
+              if(ctrlRtc !== r || !ctrl) return;
+              var m = null;
+              try{ m = JSON.parse(ev2.data); }catch(e){ return; }
+              if(m && m.t === "pstate") ctrlOnMessage({ type:"pstate", from:r.hostId, data:m.data || {} });
+            };
+            ch.onclose = function(){
+              if(ctrlRtc !== r) return;
+              r.open = false; rtcFallbackNow();
+            };
+          };
+          pc.onconnectionstatechange = function(){
+            if(ctrlRtc !== r) return;
+            if(pc.connectionState === "connected" && r.ch && r.ch.readyState === "open" && !r.open){
+              r.open = true; paintPath();   /* ICE restart healed the link */
+            } else if(pc.connectionState === "failed" || pc.connectionState === "closed"){
+              r.open = false; rtcFallbackNow();
+            }
+          };
+        }catch(err){ ctrlRtc = null; return; }
+      }
+      var rpc = r.pc;
+      rpc.setRemoteDescription(d.sdp).then(function(){
+        r.remoteSet = true;
+        var q = r.iceQ; r.iceQ = [];
+        q.forEach(function(c){ rtcCtrlAddIce(r, c); });
+        return rpc.createAnswer();
+      }).then(function(){
+        return rpc.setLocalDescription();
+      }).then(function(){
+        if(ctrl && ctrl.bus && rpc.localDescription)
+          ctrl.bus.send("rtc-answer", { sdp:{ type:rpc.localDescription.type, sdp:rpc.localDescription.sdp } }, fromId);
+      }).catch(function(){ /* answer failed → this phone stays on cloud */ });
+    }
+    function rtcCtrlAddIce(r, cand){
+      if(!r.pc || !cand) return;
+      try{ var pr = r.pc.addIceCandidate(cand); if(pr && pr.catch) pr.catch(function(){}); }catch(e){}
+    }
+    function rtcHandleIceCtrl(cand){
+      var r = ctrlRtc;
+      if(!r || !cand) return;
+      if(!r.remoteSet){ r.iceQ.push(cand); return; }
+      rtcCtrlAddIce(r, cand);
+    }
+    /* The phone's own transport label: state-only, tiny, in the band. */
+    function paintPath(){
+      var el = $("ctrl-path"), dot = $("ctrl-path-dot");
+      if(!el) return;
+      var open = !!(ctrlRtc && ctrlRtc.open);
+      var want = open ? "direct" : "cloud";
+      if(el.textContent === want) return;
+      el.textContent = want;
+      if(dot){
+        if(open){ dot.style.background = "#2fe07c"; dot.style.boxShadow = "0 0 0 2px rgba(0,0,0,.25)"; }
+        else { dot.style.background = "transparent"; dot.style.boxShadow = "inset 0 0 0 2px rgba(255,255,255,.85)"; }
+      }
+    }
+
     /* Firestore write budget: the aim stream is the write hog. The send
        rate is ADAPTIVE. Slow or careful aim stays capped at ~8 sends/sec
        and points that barely moved since the last send are skipped —
@@ -2989,7 +3327,9 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
        on the big screen. Sweeps are brief, so the write cost stays low.
        The host spring-smooths between updates either way. Discrete
        events (join, shoot, buy, beam on/off) never pass through this
-       gate. */
+       gate. While the direct (WebRTC) link is open, this same loop
+       streams over the data channel at ~30/sec instead and writes
+       nothing to Firestore at all. */
     var AIM_SEND_MS = 125, AIM_DEADBAND = 0.006;
     var AIM_BURST_MS = 50, AIM_BURST_DIST = 0.05;
     function startController(code, name){
@@ -3028,6 +3368,20 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         var td = $("touch-dot");
         if(td && ctrl.touchMode){ td.style.left = (ctrl.touch.x*100) + "%"; td.style.top = (ctrl.touch.y*100) + "%"; td.style.background = ctrl.color; }
         var nowMs = Date.now();
+        /* Direct link live: stream aim over the data channel at up to
+           ~30/sec and skip the Firestore write entirely. The cloud
+           bookkeeping stays synced to the same point, so a mid-match
+           fallback continues from exactly where the direct stream was. */
+        if(ctrlRtc && ctrlRtc.open && ctrlRtc.ch && ctrlRtc.ch.readyState === "open"){
+          var rdx = a.x - ctrl.lastRtcSent.x, rdy = a.y - ctrl.lastRtcSent.y;
+          if((Math.abs(rdx) > RTC_AIM_DEADBAND || Math.abs(rdy) > RTC_AIM_DEADBAND) && nowMs - ctrl.lastRtcAt >= RTC_AIM_MS){
+            ctrl.lastRtcAt = nowMs;
+            ctrl.lastRtcSent = { x:a.x, y:a.y };
+            ctrl.lastAimSent = { x:a.x, y:a.y }; ctrl.lastAimAt = nowMs;
+            try{ ctrlRtc.ch.send(JSON.stringify({ t:"aim", x:a.x, y:a.y })); }catch(e){}
+          }
+          return;
+        }
         var adx = a.x - ctrl.lastAimSent.x, ady = a.y - ctrl.lastAimSent.y;
         if(Math.abs(adx) > AIM_DEADBAND || Math.abs(ady) > AIM_DEADBAND){
           /* A large jump since the last sent point means a fast sweep:
@@ -3041,11 +3395,12 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
             ctrl.bus.send("aim", { x:a.x, y:a.y });
           }
         }
-      }, 50);
+      }, 33);
       ctrl.clockTimer = setInterval(function(){ paintClock(); }, 250);
       paintController();
     }
     function teardownController(){
+      rtcTeardownCtrl();
       if(ctrl){
         if(ctrl.bus) ctrl.bus.close();
         if(ctrl.aimTimer) clearInterval(ctrl.aimTimer);
