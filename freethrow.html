@@ -59,6 +59,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       }
       .muted{ color:var(--muted); }
       .center{ text-align:center; }
+      .path-note{ font-size:12px; font-weight:600; opacity:.8; letter-spacing:.4px; }
 
       /* ---------- home ---------- */
       #view-home{ max-width:560px; margin:4vh auto 0; }
@@ -233,6 +234,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
           <h2>Basketball Free-Throw Shooter</h2>
           <span class="chip">Code <span id="hud-code" style="letter-spacing:3px;">····</span></span>
           <span class="chip" id="hud-phase">Lobby</span>
+          <span class="chip" id="hud-path" style="font-size:12.5px; padding:4px 11px;">…</span>
           <span class="chip">Time&nbsp;<span id="hud-timer">1:30</span></span>
           <span style="flex:1"></span>
           <button class="btn ghost small" id="btn-leave-host">End</button>
@@ -273,6 +275,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
             <span>Score <b id="ctrl-score">0</b></span>
             <span>Rank <b id="ctrl-rank">–</b></span>
             <span id="ctrl-phase-label">Lobby</span>
+            <span class="path-note" id="ctrl-path"></span>
           </div>
         </div>
 
@@ -471,7 +474,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
        the local fallback only reaches tabs of the same browser, so a
        silent fallback strands phones with no explanation. */
     function makeBus(code, clientId, opts){
-      var handlers = [], errHandlers = [], readyHandlers = [], impl = null, pending = [], isReady = false;
+      var handlers = [], errHandlers = [], readyHandlers = [], pathHandlers = [], impl = null, pending = [], isReady = false, pathName = null;
       function deliver(msg){
         if(!msg || msg.from === clientId) return;
         if(msg.to && msg.to !== clientId) return;
@@ -489,8 +492,14 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         var r = readyHandlers; readyHandlers = [];
         r.forEach(function(fn){ fn(); });
       }
-      function setImpl(b){
+      function setPath(name){
+        pathName = name;
+        var hs = pathHandlers; pathHandlers = [];
+        hs.forEach(function(fn){ fn(name); });
+      }
+      function setImpl(b, name){
         impl = b;
+        setPath(name);
         var p = pending; pending = [];
         p.forEach(function(item){ impl.send(item[0], item[1], item[2]); });
       }
@@ -501,21 +510,23 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         on: function(fn){ handlers.push(fn); },
         onError: function(fn){ errHandlers.push(fn); },
         onReady: function(fn){ if(isReady) fn(); else readyHandlers.push(fn); },
-        close: function(){ if(impl && impl.close) impl.close(); handlers = []; errHandlers = []; readyHandlers = []; }
+        onPath: function(fn){ if(pathName) fn(pathName); else pathHandlers.push(fn); },
+        path: function(){ return pathName; },
+        close: function(){ if(impl && impl.close) impl.close(); handlers = []; errHandlers = []; readyHandlers = []; pathHandlers = []; }
       };
       if(FIREBASE_ENABLED){
         var fb = new FirestoreBus(code, clientId, opts);
         fb.onDeliver = deliver;
         fb.onError = emitError;
         fb.onReady = emitReady;
-        fb.init().then(function(){ setImpl(fb); }).catch(function(err){
+        fb.init().then(function(){ setImpl(fb, "cloud"); }).catch(function(err){
           emitError(err);
           fb.close();
-          var lb = new LocalBus(code, clientId); lb.onDeliver = deliver; setImpl(lb);
+          var lb = new LocalBus(code, clientId); lb.onDeliver = deliver; setImpl(lb, "local");
           emitReady();
         });
       } else {
-        var lb2 = new LocalBus(code, clientId); lb2.onDeliver = deliver; setImpl(lb2);
+        var lb2 = new LocalBus(code, clientId); lb2.onDeliver = deliver; setImpl(lb2, "local");
         emitReady();
       }
       return bus;
@@ -1169,6 +1180,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       host.demo = !!withBots;
       hostBus = makeBus(code, hostId, { catchUpJoins:true });
       hostBus.on(hostOnMessage);
+      hostBus.onPath(function(name){ var el = $("hud-path"); if(el) el.textContent = name; });
       var busFailed = false;
       hostBus.onReady(function(){
         /* A transport is live. If Firestore failed and this is the
@@ -1196,6 +1208,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       $("end-overlay").classList.add("hidden");
       $("host-alert").classList.add("hidden");
       $("hud-phase").textContent = "Lobby";
+      $("hud-path").textContent = hostBus.path() || "…";
       $("hud-timer").textContent = fmtTime(ROUND_SECONDS);
       $("host-status").textContent = "";
       renderQR(code);
@@ -1349,6 +1362,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       ctrl = newController(code, name);
       ctrl.bus = makeBus(code, ctrl.id);
       ctrl.bus.on(ctrlOnMessage);
+      ctrl.bus.onPath(function(name){ var el = $("ctrl-path"); if(el) el.textContent = name; });
       ctrl.bus.onError(function(err){
         if(!ctrl) return;
         ctrl.connError = errText(err);
