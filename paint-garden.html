@@ -257,6 +257,18 @@
       #ctrl-score .sub2{ display:block; color:var(--ink-soft); font-size:.82rem; font-weight:700; }
       .ctrl-top-actions{ position:absolute; top:.4rem; right:.4rem; }
 
+      /* transport indicator — tiny state-only badge naming the path this
+         screen is talking over (cloud / local); sits quietly in a corner */
+      .transport-ind{
+        position:absolute; z-index:11; display:flex; align-items:center; gap:.32rem;
+        color:var(--ink-soft); font-size:.68rem; font-weight:800; letter-spacing:.06em;
+        text-transform:uppercase; opacity:.8; pointer-events:none; line-height:1;
+      }
+      .transport-ind .t-ic{ display:flex; }
+      .transport-ind svg{ width:.95rem; height:.95rem; flex:none; }
+      #host-transport{ right:.7rem; bottom:.6rem; }
+      #ctrl-transport{ left:.7rem; top:.6rem; }
+
       /* ---------- controller: landscape-first layout ----------
          The phone controller is built for landscape: name top-center,
          joystick left, PAINT right, supply + color bars along the bottom
@@ -411,6 +423,8 @@
           <div id="local-supplybar"><div id="local-supply-fill"></div></div>
         </div>
 
+        <div class="transport-ind" id="host-transport" role="status" aria-label="Connection path"><span class="t-ic"></span><span class="t-label">Cloud</span></div>
+
         <div id="lobby-overlay" class="overlay-card hidden">
           <div class="overlay-inner">
             <div class="lobby-code" id="lobby-code-big">····</div>
@@ -451,6 +465,7 @@
         <p class="rotate-title">Rotate your phone</p>
         <p class="rotate-sub">Paint Garden controls live sideways — joystick on the left, PAINT on the right. Turn your phone to landscape to play.</p>
       </div>
+      <div class="transport-ind" id="ctrl-transport" role="status" aria-label="Connection path"><span class="t-ic"></span><span class="t-label">Cloud</span></div>
       <div class="ctrl-top-actions">
         <button class="backlink" id="ctrl-leave" type="button">Leave</button>
       </div>
@@ -638,6 +653,21 @@
       }
       return new LocalBus(code, clientId);
     }
+
+    /* transport indicator: paint the path badge on host + controller.
+       Paint Garden's live path is the Firestore cloud; the local demo
+       bus is the only other path today. State only — icon + one word. */
+    (function(){
+      var cloudSvg = '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M7 18h9.5a4 4 0 0 0 .9-7.9A5.5 5.5 0 0 0 6.7 12 3.5 3.5 0 0 0 7 18Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>';
+      var localSvg = '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="1.7" fill="currentColor"/><path d="M8.6 15.4a4.8 4.8 0 0 1 0-6.8M15.4 8.6a4.8 4.8 0 0 1 0 6.8M6.1 17.9a8.6 8.6 0 0 1 0-11.8M17.9 6.1a8.6 8.6 0 0 1 0 11.8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+      var label = FIREBASE_ENABLED ? "Cloud" : "Local";
+      var svg = FIREBASE_ENABLED ? cloudSvg : localSvg;
+      ["host-transport","ctrl-transport"].forEach(function(id){
+        var el = document.getElementById(id); if(!el) return;
+        el.querySelector(".t-ic").innerHTML = svg;
+        el.querySelector(".t-label").textContent = label;
+      });
+    })();
 
     /* ---------------- views ---------------- */
     var VIEWS = ["view-home","view-join","view-arena","view-controller"];
@@ -1295,6 +1325,19 @@
       return { status:this.status, players:arr, code:this.code };
     };
 
+    /* Change signature for a controller snapshot, used by the host's
+       change-gated sender: the clock is rounded to whole seconds and the
+       bars to whole percents, so pure clock drift and sub-percent refill
+       creep don't read as a "change" worth a Firestore write. */
+    function snapSignature(s){
+      var c = {};
+      for(var k in s) c[k] = s[k];
+      c.timeLeft = Math.ceil(s.timeLeft || 0);
+      c.supplyPct = Math.round(s.supplyPct || 0);
+      c.foreignPct = Math.round(s.foreignPct || 0);
+      return JSON.stringify(c);
+    }
+
     var COLOR_NAMES = [ [0,"red"],[20,"orange"],[45,"amber"],[65,"yellow"],[95,"lime"],[130,"green"],[165,"teal"],[195,"sky"],[225,"blue"],[260,"violet"],[295,"magenta"],[330,"pink"],[361,"red"] ];
     function colorName(c){
       var h = rgbToHsl(c).h;
@@ -1709,7 +1752,8 @@
       var clientId = uid();
       var game = new Game(code);
       host = { game:game, clientId:clientId, bus:null, localPlayerId:null, solo:!!solo,
-               lastTs:performance.now(), broadcastAcc:0, snapAcc:0, endedShown:false };
+               lastTs:performance.now(), broadcastAcc:0, snapAcc:0, endedShown:false,
+               clock:0, lastSnapSig:{}, lastSnapAt:{}, lastLobbySig:null, lastLobbyAt:0 };
       if(!solo){
         host.bus = makeBus(code, clientId);
         host.bus.on(function(msg){ hostOnMessage(msg); });
@@ -1758,7 +1802,14 @@
     }
 
     function hostBroadcastLobby(){
-      if(host && host.bus) host.bus.send("lobby", host.game.lobbyState());
+      if(host && host.bus){
+        var st = host.game.lobbyState();
+        host.bus.send("lobby", st);
+        /* record the send so the host loop's change gate doesn't
+           immediately repeat the same broadcast */
+        host.lastLobbySig = JSON.stringify(st);
+        host.lastLobbyAt = host.clock;
+      }
       renderLobbyChips();
     }
 
@@ -1835,17 +1886,42 @@
         }
       }
 
-      /* network: lobby pings + per-player snapshots */
+      /* network: change-gated per-player snapshots + lobby broadcasts.
+         The old code blasted every player's state plus a lobby update
+         every 120ms whether anything had moved or not. Now a snapshot
+         goes out only when that player's visible state actually changed
+         (see snapSignature), never faster than the old ~8/sec cadence,
+         with a slow heartbeat (2s in a live match, 5s otherwise) so a
+         phone never sits on stale state for long. The lobby broadcast
+         follows the same rule with its own 3s heartbeat. The host
+         simulates from the last input it received, so a quiet phone
+         costs nothing and play stays smooth. */
       if(host.bus){
+        host.clock += dt;
         host.snapAcc += dt;
         if(host.snapAcc > 0.12){
           host.snapAcc = 0;
+          var nowS = host.clock;
+          var stateHb = game.status === "playing" ? 2 : 5;
           game.players.forEach(function(p){
             if(p.isBot || p.id === host.localPlayerId) return;
             var s = game.snapshotFor(p.id);
-            if(s) host.bus.send("state", s, p.id);
+            if(!s) return;
+            var sig = snapSignature(s);
+            var lastAt = host.lastSnapAt[p.id] || 0;
+            if(sig !== host.lastSnapSig[p.id] || nowS - lastAt >= stateHb){
+              host.bus.send("state", s, p.id);
+              host.lastSnapSig[p.id] = sig;
+              host.lastSnapAt[p.id] = nowS;
+            }
           });
-          host.bus.send("lobby", game.lobbyState());
+          var lst = game.lobbyState();
+          var lsig = JSON.stringify(lst);
+          if(lsig !== host.lastLobbySig || nowS - host.lastLobbyAt >= 3){
+            host.bus.send("lobby", lst);
+            host.lastLobbySig = lsig;
+            host.lastLobbyAt = nowS;
+          }
         }
       }
       requestAnimationFrame(hostLoop);
@@ -1934,22 +2010,60 @@
     /* =====================================================================
        CONTROLLER session (phone)
        ===================================================================== */
-    var ctrl = null; /* { id, code, bus, vec, shoot, joined, sendTimer, lastSnap } */
+    var ctrl = null; /* { id, code, bus, vec, shoot, joined, sendTimer, lastSnap, sentDx, sentDy, sentShoot, sentAt, hasSent } */
     var ctrlStick = makeJoystick($("ctrl-stick"), function(v){ if(ctrl) ctrl.vec = v; });
     makeShootButton($("shoot-btn"), function(v){
       if(!ctrl) return;
       ctrl.shoot = v;
-      /* send taps immediately, not just on the 80ms tick — a quick tap
+      /* send taps immediately, not just on the gated tick — a quick tap
          (press + fast release) is how a paint ball is fired, and the host
          tells tap from hold by how long shoot stays true */
-      if(ctrl.joined) ctrl.bus.send("input", { playerId:ctrl.id, dx:ctrl.vec.x, dy:ctrl.vec.y, shoot:v });
+      if(ctrl.joined) sendCtrlInput();
     });
+
+    /* ---- change-gated input sending (the "archery treatment") ----
+       The old stream wrote every 80ms no matter what: 12.5 writes/sec
+       per phone, even with the stick untouched, even sitting in the
+       lobby. Now a write happens only when the input actually changed
+       past a small joystick deadband, at an adaptive rate — fast while
+       moving or painting, a slow heartbeat while idle in a live match,
+       and nothing at all in the lobby unless something changed. The
+       host simulates from the last input state it received, so a
+       steady stick hold needs no stream to stay smooth. Shoot
+       press/release still send immediately via sendCtrlInput above. */
+    var INPUT_DEADBAND = 0.05; /* joystick drift smaller than this is not a change */
+    var INPUT_ACTIVE_MS = 50;  /* min gap between sends while moving or painting */
+    var INPUT_IDLE_MS = 250;   /* min gap between sends for a change while still */
+    function ctrlInMatch(){ return !!(ctrl && ctrl.lastSnap && ctrl.lastSnap.status === "playing"); }
+    function sendCtrlInput(){
+      if(!ctrl || !ctrl.joined) return;
+      ctrl.bus.send("input", { playerId:ctrl.id, dx:ctrl.vec.x, dy:ctrl.vec.y, shoot:ctrl.shoot });
+      ctrl.sentDx = ctrl.vec.x; ctrl.sentDy = ctrl.vec.y; ctrl.sentShoot = ctrl.shoot;
+      ctrl.sentAt = Date.now(); ctrl.hasSent = true;
+    }
+    function ctrlInputTick(){
+      if(!ctrl || !ctrl.joined) return;
+      var now = Date.now();
+      var dx = ctrl.vec.x, dy = ctrl.vec.y;
+      var active = ctrl.shoot || Math.sqrt(dx*dx + dy*dy) > 0.08;
+      var changed = !ctrl.hasSent || ctrl.shoot !== ctrl.sentShoot ||
+        Math.abs(dx - ctrl.sentDx) >= INPUT_DEADBAND || Math.abs(dy - ctrl.sentDy) >= INPUT_DEADBAND;
+      if(changed){
+        if(now - ctrl.sentAt >= (active ? INPUT_ACTIVE_MS : INPUT_IDLE_MS)) sendCtrlInput();
+        return;
+      }
+      /* heartbeat — only while a match is live: active players refresh
+         twice a second, idle players every 2s; in the lobby, silence */
+      if(!ctrlInMatch()) return;
+      if(now - ctrl.sentAt >= (active ? 500 : 2000)) sendCtrlInput();
+    }
 
     function startController(code, name, color){
       teardownHost(); teardownController();
       var id = uid();
       ctrl = { id:id, code:code, name:name, color:color, bus:makeBus(code, id),
-               vec:{x:0,y:0,mag:0}, shoot:false, joined:false, lastSnap:null, helloTimer:0 };
+               vec:{x:0,y:0,mag:0}, shoot:false, joined:false, lastSnap:null, helloTimer:0,
+               sentDx:0, sentDy:0, sentShoot:false, sentAt:0, hasSent:false };
       $("ctrl-player-name").textContent = name;
       $("ctrl-player-name").style.color = rgbCss(color);
       $("shoot-btn").style.background = rgbCss(color);
@@ -1970,11 +2084,8 @@
         ctrl.bus.send("join", { playerId:id, name:name, color:color });
         ctrl.bus.send("hello", {});
       }, 1500);
-      /* input stream */
-      ctrl.sendTimer = setInterval(function(){
-        if(!ctrl || !ctrl.joined) return;
-        ctrl.bus.send("input", { playerId:ctrl.id, dx:ctrl.vec.x, dy:ctrl.vec.y, shoot:ctrl.shoot });
-      }, 80);
+      /* input stream — change-gated; see ctrlInputTick */
+      ctrl.sendTimer = setInterval(ctrlInputTick, 40);
     }
 
     function teardownController(){
@@ -1993,6 +2104,7 @@
       if(msg.to && msg.to !== ctrl.id && msg.type !== "lobby" && msg.type !== "ended") return;
       if(msg.type === "welcome"){
         ctrl.joined = true;
+        sendCtrlInput(); /* sync the host with our (neutral) input state right away */
         $("ctrl-status").textContent = d.status === "playing" ? "You're in — match is live!" : "You're in! Waiting for the host to start the match…";
       }
       else if(msg.type === "reject"){
